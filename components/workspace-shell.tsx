@@ -11,13 +11,13 @@ import {
   Zap,
   Menu,
   X,
-  LogIn,
   LogOut,
   Loader2,
   Search,
 } from 'lucide-react';
 import { STITCH_ASSETS } from '@/lib/seed-models';
 import { SafeImage } from './safe-image';
+import { AuthGate } from './auth-gate';
 import { useWorkspace } from './workspace-provider';
 import { useShortcuts } from './shortcut-provider';
 
@@ -65,9 +65,24 @@ export function WorkspaceShell({
 }: WorkspaceShellProps) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { user, authReady, authBusy, authError, signInWithGoogle, signOutUser } =
+  const { user, authReady, authBusy, authError, signOutUser } =
     useWorkspace();
   const { openPalette, modKeyLabel } = useShortcuts();
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-surface text-on-surface flex items-center justify-center p-6">
+        <div className="flex items-center gap-3 text-sm font-semibold text-on-surface-variant">
+          <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden="true" />
+          <span>Checking account session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthGate />;
+  }
 
   const resolvedNav =
     activeNav ||
@@ -164,54 +179,33 @@ export function WorkspaceShell({
       </div>
 
       <div className="p-4 border-t border-outline-variant flex flex-col gap-3">
-        {user ? (
-          <div className="flex items-center gap-2.5">
-            <SafeImage
-              src={photo}
-              alt={displayName}
-              width={36}
-              height={36}
-              className="w-9 h-9 rounded-full object-cover border border-outline-variant shrink-0"
-              fallbackLabel={initials}
-              fallbackClassName="w-9 h-9 rounded-full border border-outline-variant text-xs shrink-0"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-on-surface truncate">
-                {displayName}
-              </p>
-              <p className="text-xs text-outline truncate">{email}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void signOutUser()}
-              disabled={authBusy}
-              title="Sign out"
-              aria-label="Sign out"
-              className="w-8 h-8 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-low hover:text-on-surface shrink-0"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <p className="text-xs text-on-surface-variant">
-              Sign in with Google to persist models and runs to Cloud Firestore.
+        <div className="flex items-center gap-2.5">
+          <SafeImage
+            src={photo}
+            alt={displayName}
+            width={36}
+            height={36}
+            className="w-9 h-9 rounded-full object-cover border border-outline-variant shrink-0"
+            fallbackLabel={initials}
+            fallbackClassName="w-9 h-9 rounded-full border border-outline-variant text-xs shrink-0"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-on-surface truncate">
+              {displayName}
             </p>
-            <button
-              type="button"
-              onClick={() => void signInWithGoogle()}
-              disabled={authBusy}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 min-h-[38px] rounded border border-outline-variant bg-surface-low hover:bg-surface-container text-xs font-semibold text-on-surface transition-colors duration-150"
-            >
-              {authBusy ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <LogIn className="w-3.5 h-3.5" />
-              )}
-              <span>Sign in with Google</span>
-            </button>
+            <p className="text-xs text-outline truncate">{email}</p>
           </div>
-        )}
+          <button
+            type="button"
+            onClick={() => void signOutUser()}
+            disabled={authBusy}
+            title="Sign out"
+            aria-label="Sign out"
+            className="w-8 h-8 rounded inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-low hover:text-on-surface shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -272,24 +266,6 @@ export function WorkspaceShell({
             )}
           </div>
         </header>
-
-        {authReady && !user && (
-          <div className="bg-surface-low border-b border-outline-variant px-4 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-on-surface-variant">
-              Preview mode active. Sign in with Google to save mini-models and
-              execution history to your Firebase account.
-            </p>
-            <button
-              type="button"
-              onClick={() => void signInWithGoogle()}
-              disabled={authBusy}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-primary text-on-primary hover:bg-primary-container text-xs font-semibold whitespace-nowrap shrink-0"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Sign in with Google</span>
-            </button>
-          </div>
-        )}
 
         {authError && (
           <div

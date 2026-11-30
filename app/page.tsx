@@ -24,18 +24,28 @@ export default function LandingPage() {
   const { modKeyLabel } = useShortcuts();
   const [prompt, setPrompt] = useState('');
 
+  const requireAuthAndNavigate = async (targetPath: string) => {
+    if (user) {
+      router.push(targetPath);
+      return;
+    }
+    const signedIn = await signInWithGoogle();
+    if (signedIn) {
+      router.push(targetPath);
+    }
+  };
+
   const handleGenerate = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const trimmed = prompt.trim();
-    if (!trimmed) {
-      router.push('/create');
-      return;
-    }
-    router.push(`/create?prompt=${encodeURIComponent(trimmed)}&autorun=1`);
+    const targetPath = trimmed
+      ? `/create?prompt=${encodeURIComponent(trimmed)}&autorun=1`
+      : '/create';
+    void requireAuthAndNavigate(targetPath);
   };
 
   useRegisterShortcuts({
-    triggerLabel: 'Generate Model',
+    triggerLabel: user ? 'Generate Model' : 'Sign in & Generate Model',
     onTrigger: () => handleGenerate(),
   });
 
@@ -96,18 +106,29 @@ export default function LandingPage() {
                 disabled={authBusy}
                 className="hover:text-on-surface hover:underline underline-offset-4 transition-colors duration-150 whitespace-nowrap shrink-0"
               >
-                Log in
+                Sign in
               </button>
             )}
           </nav>
 
           <div className="flex items-center gap-3 shrink-0">
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center justify-center gap-2 px-5 py-2 min-h-[40px] rounded bg-primary text-on-primary hover:bg-primary-container transition-colors duration-150 text-sm font-semibold whitespace-nowrap shrink-0"
-            >
-              <span>Open Workspace</span>
-            </Link>
+            {user ? (
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2 min-h-[40px] rounded bg-primary text-on-primary hover:bg-primary-container transition-colors duration-150 text-sm font-semibold whitespace-nowrap shrink-0"
+              >
+                <span>Open Workspace</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleSignIn()}
+                disabled={authBusy}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2 min-h-[40px] rounded bg-primary text-on-primary hover:bg-primary-container disabled:opacity-70 transition-colors duration-150 text-sm font-semibold whitespace-nowrap shrink-0"
+              >
+                <span>{authBusy ? 'Signing in...' : 'Sign in / Register'}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -259,13 +280,15 @@ export default function LandingPage() {
                   sentence each.
                 </p>
               </div>
-              <Link
-                href="/create"
+              <button
+                type="button"
+                onClick={() => void requireAuthAndNavigate('/create')}
+                disabled={authBusy}
                 className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline whitespace-nowrap shrink-0"
               >
                 <span>Build your own</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </Link>
+              </button>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
@@ -306,13 +329,19 @@ export default function LandingPage() {
                   <span className="font-mono text-xs text-outline tabular-nums">
                     3 input fields
                   </span>
-                  <Link
-                    href="/model/class-timetable-planner/run"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void requireAuthAndNavigate(
+                        '/model/class-timetable-planner/run'
+                      )
+                    }
+                    disabled={authBusy}
                     className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline whitespace-nowrap"
                   >
                     <span>Try Model</span>
                     <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-                  </Link>
+                  </button>
                 </footer>
               </article>
 
@@ -343,13 +372,17 @@ export default function LandingPage() {
                   <span className="font-mono text-xs text-outline tabular-nums">
                     3 input fields
                   </span>
-                  <Link
-                    href="/model/personal-chef/run"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void requireAuthAndNavigate('/model/personal-chef/run')
+                    }
+                    disabled={authBusy}
                     className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline whitespace-nowrap"
                   >
                     <span>Try Model</span>
                     <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-                  </Link>
+                  </button>
                 </footer>
               </article>
 
@@ -387,13 +420,17 @@ export default function LandingPage() {
                   <span className="font-mono text-xs text-outline tabular-nums">
                     4 input fields
                   </span>
-                  <Link
-                    href="/model/poster-generator/run"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void requireAuthAndNavigate('/model/poster-generator/run')
+                    }
+                    disabled={authBusy}
                     className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline whitespace-nowrap"
                   >
                     <span>Try Model</span>
                     <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-                  </Link>
+                  </button>
                 </footer>
               </article>
             </div>
@@ -460,9 +497,20 @@ export default function LandingPage() {
             <a href="#examples" className="hover:text-on-surface">
               Examples
             </a>
-            <Link href="/dashboard" className="hover:text-on-surface">
-              Workspace
-            </Link>
+            {user ? (
+              <Link href="/dashboard" className="hover:text-on-surface">
+                Workspace
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleSignIn()}
+                disabled={authBusy}
+                className="hover:text-on-surface"
+              >
+                Sign in / Register
+              </button>
+            )}
           </div>
         </div>
       </footer>

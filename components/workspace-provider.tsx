@@ -47,8 +47,6 @@ import type {
   StructuredOutputData,
 } from '@/lib/types';
 
-const STORAGE_MODELS_KEY = 'quimo.models.v1';
-const STORAGE_RUNS_KEY = 'quimo.runs.v1';
 const STORAGE_THEME_KEY = 'quimo.theme.v1';
 
 export interface ImportModelsResult {
@@ -56,6 +54,12 @@ export interface ImportModelsResult {
   updated: number;
   removed: number;
   total: number;
+}
+
+export interface ShareModelResult {
+  shareId: string;
+  path: string;
+  isCloud: boolean;
 }
 
 interface WorkspaceContextValue {
@@ -80,6 +84,8 @@ interface WorkspaceContextValue {
     incomingModels: MiniModel[],
     mode: 'replace' | 'merge'
   ) => Promise<ImportModelsResult>;
+  shareModel: (model: MiniModel) => Promise<ShareModelResult>;
+  unshareModel: (shareId: string) => Promise<void>;
   recordRun: (run: ModelRun) => void;
   resetWorkspace: () => void;
 }
@@ -313,14 +319,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [models, setModels] = useState<MiniModel[]>(SEED_MODELS);
-  const [runs, setRuns] = useState<ModelRun[]>(SEED_RUNS);
+  const [models, setModels] = useState<MiniModel[]>([]);
+  const [runs, setRuns] = useState<ModelRun[]>([]);
   const [theme, setThemeState] = useState<'light' | 'dark'>('light');
   const [hydrated, setHydrated] = useState(false);
 
   const seededUidRef = useRef<string | null>(null);
 
-  // Startup connection validation & localStorage fallback for unauthenticated preview
+  // Startup connection validation & theme preference restoration
   useEffect(() => {
     void testConnection();
     let cancelled = false;
@@ -331,25 +337,6 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         if (savedTheme === 'dark' || savedTheme === 'light') {
           setThemeState(savedTheme);
           document.documentElement.classList.toggle('dark', savedTheme === 'dark');
-        }
-        const savedModels = window.localStorage.getItem(STORAGE_MODELS_KEY);
-        if (savedModels) {
-          const parsed = JSON.parse(savedModels) as MiniModel[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setModels(
-              parsed.map((m) => ({
-                ...m,
-                tags: sanitizeTags(m.tags),
-              }))
-            );
-          }
-        }
-        const savedRuns = window.localStorage.getItem(STORAGE_RUNS_KEY);
-        if (savedRuns) {
-          const parsedRuns = JSON.parse(savedRuns) as ModelRun[];
-          if (Array.isArray(parsedRuns)) {
-            setRuns(parsedRuns);
-          }
         }
       } catch {
         // Ignore storage errors
@@ -491,6 +478,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
       if (!nextUser) {
         seededUidRef.current = null;
+        setModels([]);
+        setRuns([]);
         return;
       }
 
@@ -627,28 +616,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     try {
       await signOut(auth);
-      setModels(SEED_MODELS);
-      setRuns(SEED_RUNS);
+      setModels([]);
+      setRuns([]);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Sign-out failed.');
     } finally {
       setAuthBusy(false);
-    }
-  }, []);
-
-  const persistLocalModels = useCallback((next: MiniModel[]) => {
-    try {
-      window.localStorage.setItem(STORAGE_MODELS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota errors
-    }
-  }, []);
-
-  const persistLocalRuns = useCallback((next: ModelRun[]) => {
-    try {
-      window.localStorage.setItem(STORAGE_RUNS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore quota errors
     }
   }, []);
 
@@ -699,69 +672,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         tags: sanitizeTags(model.tags),
       };
 
-      if (user) {
-        const uid = sanitizeId(user.uid);
-        const safe = clampModelFields(normalized, uid);
-        const docRef = doc(db, 'users', uid, 'models', safe.id);
-        const path = `users/${uid}/models/${safe.id}`;
+      if (!user) return normalized;
 
-        const exists = models.some((m) => m.id === safe.id);
-        if (exists) {
-          void updateDoc(docRef, {
-            name: safe.name,
-            description: safe.description,
-            category: safe.category,
-            capability: safe.capability,
-            ctaLabel: safe.ctaLabel,
-            outputType: safe.outputType,
-            tags: safe.tags,
-            systemPrompt: safe.systemPrompt,
-            inputSchema: safe.inputSchema,
-            updatedAt: serverTimestamp(),
-          }).catch((err) =>
-            handleFirestoreError(err, OperationType.UPDATE, path)
-          );
-        } else {
-          void setDoc(docRef, {
-            ...safe,
-            runCount: 0,
-            lastUsedAt: null,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }).catch((err) =>
-            handleFirestoreError(err, OperationType.CREATE, path)
-          );
-        }
-      }
+      const uid = sanitizeId(user.uid);
+      const safe = clampModelFields(normalized, uid);
+      const docRef = doc(db, 'users', uid, 'models', safe.id);
+      const path = `users/${uid}/models/${safe.id}`;
 
-      setModels((prev) => {
-        const exists = prev.some((m) => m.id === normalized.id);
-        const next = exists
-          ? prev.map((m) => (m.id === normalized.id ? normalized : m))
-          : [normalized, ...prev];
-        if (!user) persistLocalModels(next);
-        return next;
-      });
-      return normalized;
-    },
-    [user, models, persistLocalModels]
-  );
-
-  const updateModel = useCallback(
-    (id: string, updater: (prev: MiniModel) => MiniModel) => {
-      const current = models.find((m) => m.id === id);
-      if (!current) return;
-      const rawUpdated = updater(current);
-      const updated: MiniModel = {
-        ...rawUpdated,
-        tags: sanitizeTags(rawUpdated.tags),
-      };
-
-      if (user) {
-        const uid = sanitizeId(user.uid);
-        const safe = clampModelFields(updated, uid);
-        const path = `users/${uid}/models/${safe.id}`;
-        void updateDoc(doc(db, 'users', uid, 'models', safe.id), {
+      const exists = models.some((m) => m.id === safe.id);
+      if (exists) {
+        void updateDoc(docRef, {
           name: safe.name,
           description: safe.description,
           category: safe.category,
@@ -775,53 +695,90 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         }).catch((err) =>
           handleFirestoreError(err, OperationType.UPDATE, path)
         );
+      } else {
+        void setDoc(docRef, {
+          ...safe,
+          runCount: 0,
+          lastUsedAt: null,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }).catch((err) =>
+          handleFirestoreError(err, OperationType.CREATE, path)
+        );
       }
 
       setModels((prev) => {
-        const next = prev.map((m) => (m.id === id ? updated : m));
-        if (!user) persistLocalModels(next);
-        return next;
+        const alreadyExists = prev.some((m) => m.id === normalized.id);
+        return alreadyExists
+          ? prev.map((m) => (m.id === normalized.id ? normalized : m))
+          : [normalized, ...prev];
       });
+      return normalized;
     },
-    [user, models, persistLocalModels]
+    [user, models]
+  );
+
+  const updateModel = useCallback(
+    (id: string, updater: (prev: MiniModel) => MiniModel) => {
+      if (!user) return;
+      const current = models.find((m) => m.id === id);
+      if (!current) return;
+      const rawUpdated = updater(current);
+      const updated: MiniModel = {
+        ...rawUpdated,
+        tags: sanitizeTags(rawUpdated.tags),
+      };
+
+      const uid = sanitizeId(user.uid);
+      const safe = clampModelFields(updated, uid);
+      const path = `users/${uid}/models/${safe.id}`;
+      void updateDoc(doc(db, 'users', uid, 'models', safe.id), {
+        name: safe.name,
+        description: safe.description,
+        category: safe.category,
+        capability: safe.capability,
+        ctaLabel: safe.ctaLabel,
+        outputType: safe.outputType,
+        tags: safe.tags,
+        systemPrompt: safe.systemPrompt,
+        inputSchema: safe.inputSchema,
+        updatedAt: serverTimestamp(),
+      }).catch((err) =>
+        handleFirestoreError(err, OperationType.UPDATE, path)
+      );
+
+      setModels((prev) => prev.map((m) => (m.id === id ? updated : m)));
+    },
+    [user, models]
   );
 
   const deleteModel = useCallback(
     (id: string) => {
-      if (user) {
-        const uid = sanitizeId(user.uid);
-        const safeId = sanitizeId(id);
-        const modelPath = `users/${uid}/models/${safeId}`;
-        void deleteDoc(doc(db, 'users', uid, 'models', safeId)).catch((err) =>
-          handleFirestoreError(err, OperationType.DELETE, modelPath)
-        );
+      if (!user) return;
+      const uid = sanitizeId(user.uid);
+      const safeId = sanitizeId(id);
+      const modelPath = `users/${uid}/models/${safeId}`;
+      void deleteDoc(doc(db, 'users', uid, 'models', safeId)).catch((err) =>
+        handleFirestoreError(err, OperationType.DELETE, modelPath)
+      );
 
-        const relatedRuns = runs.filter((r) => r.modelId === id);
-        for (const r of relatedRuns) {
-          const safeRunId = sanitizeId(r.id);
-          void deleteDoc(doc(db, 'users', uid, 'runs', safeRunId)).catch(
-            (err) =>
-              handleFirestoreError(
-                err,
-                OperationType.DELETE,
-                `users/${uid}/runs/${safeRunId}`
-              )
-          );
-        }
+      const relatedRuns = runs.filter((r) => r.modelId === id);
+      for (const r of relatedRuns) {
+        const safeRunId = sanitizeId(r.id);
+        void deleteDoc(doc(db, 'users', uid, 'runs', safeRunId)).catch(
+          (err) =>
+            handleFirestoreError(
+              err,
+              OperationType.DELETE,
+              `users/${uid}/runs/${safeRunId}`
+            )
+        );
       }
 
-      setModels((prev) => {
-        const next = prev.filter((m) => m.id !== id);
-        if (!user) persistLocalModels(next);
-        return next;
-      });
-      setRuns((prev) => {
-        const next = prev.filter((r) => r.modelId !== id);
-        if (!user) persistLocalRuns(next);
-        return next;
-      });
+      setModels((prev) => prev.filter((m) => m.id !== id));
+      setRuns((prev) => prev.filter((r) => r.modelId !== id));
     },
-    [user, runs, persistLocalModels, persistLocalRuns]
+    [user, runs]
   );
 
   const duplicateModel = useCallback(
@@ -844,59 +801,54 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const recordRun = useCallback(
     (run: ModelRun) => {
+      if (!user) return;
       const safeRunId = sanitizeId(run.id);
       const safeModelId = sanitizeId(run.modelId);
 
-      if (user) {
-        const uid = sanitizeId(user.uid);
-        const runRef = doc(db, 'users', uid, 'runs', safeRunId);
-        const modelRef = doc(db, 'users', uid, 'models', safeModelId);
-        const batch = writeBatch(db);
+      const uid = sanitizeId(user.uid);
+      const runRef = doc(db, 'users', uid, 'runs', safeRunId);
+      const modelRef = doc(db, 'users', uid, 'models', safeModelId);
+      const batch = writeBatch(db);
 
-        const payload: Record<string, unknown> = {
-          id: safeRunId,
-          ownerId: uid,
-          modelId: safeModelId,
-          inputs: sanitizeInputsForFirestore(run.inputs),
-          outputType: run.outputType,
-          durationMs: Math.min(300000, Math.max(0, Math.round(run.durationMs))),
-          executedAt: serverTimestamp(),
-        };
-        if (run.structuredData) {
-          payload.structuredData = serializeStructuredDataForFirestore(
-            run.structuredData
-          );
-        }
-        if (run.textData) payload.textData = run.textData.slice(0, 20000);
-        if (run.posterData) {
-          payload.posterData = sanitizePosterDataForFirestore(run.posterData);
-        }
-
-        batch.set(runRef, payload);
-        batch.update(modelRef, {
-          runCount: increment(1),
-          lastUsedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        void batch
-          .commit()
-          .catch((err) =>
-            handleFirestoreError(
-              err,
-              OperationType.WRITE,
-              `users/${uid}/runs/${safeRunId}`
-            )
-          );
+      const payload: Record<string, unknown> = {
+        id: safeRunId,
+        ownerId: uid,
+        modelId: safeModelId,
+        inputs: sanitizeInputsForFirestore(run.inputs),
+        outputType: run.outputType,
+        durationMs: Math.min(300000, Math.max(0, Math.round(run.durationMs))),
+        executedAt: serverTimestamp(),
+      };
+      if (run.structuredData) {
+        payload.structuredData = serializeStructuredDataForFirestore(
+          run.structuredData
+        );
+      }
+      if (run.textData) payload.textData = run.textData.slice(0, 20000);
+      if (run.posterData) {
+        payload.posterData = sanitizePosterDataForFirestore(run.posterData);
       }
 
-      setRuns((prev) => {
-        const next = [run, ...prev].slice(0, 60);
-        if (!user) persistLocalRuns(next);
-        return next;
+      batch.set(runRef, payload);
+      batch.update(modelRef, {
+        runCount: increment(1),
+        lastUsedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
-      setModels((prev) => {
-        const next = prev.map((m) =>
+
+      void batch
+        .commit()
+        .catch((err) =>
+          handleFirestoreError(
+            err,
+            OperationType.WRITE,
+            `users/${uid}/runs/${safeRunId}`
+          )
+        );
+
+      setRuns((prev) => [run, ...prev].slice(0, 60));
+      setModels((prev) =>
+        prev.map((m) =>
           m.id === run.modelId
             ? {
                 ...m,
@@ -904,12 +856,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
                 runCount: m.runCount + 1,
               }
             : m
-        );
-        if (!user) persistLocalModels(next);
-        return next;
-      });
+        )
+      );
     },
-    [user, persistLocalModels, persistLocalRuns]
+    [user]
   );
 
   const importModels = useCallback(
@@ -917,6 +867,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       incomingModels: MiniModel[],
       mode: 'replace' | 'merge'
     ): Promise<ImportModelsResult> => {
+      if (!user) {
+        throw new Error('Authentication required to import models.');
+      }
+
       const deduped = new Map<string, MiniModel>();
       for (const raw of incomingModels) {
         const safeId = sanitizeId(raw.id || raw.name || 'model');
@@ -965,182 +919,238 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       const normalizedList = Array.from(deduped.values());
       const incomingIds = new Set(deduped.keys());
 
-      if (user) {
-        const uid = sanitizeId(user.uid);
-        const modelsPath = `users/${uid}/models`;
-        const runsPath = `users/${uid}/runs`;
+      const uid = sanitizeId(user.uid);
+      const modelsPath = `users/${uid}/models`;
+      const runsPath = `users/${uid}/runs`;
 
-        let existingModelsSnap;
-        try {
-          existingModelsSnap = await getDocs(
-            query(collection(db, 'users', uid, 'models'), where('ownerId', '==', uid))
-          );
-        } catch (err) {
-          handleFirestoreError(err, OperationType.LIST, modelsPath);
-        }
-
-        const existingIds = new Set(existingModelsSnap.docs.map((d) => d.id));
-
-        type BatchOp = (batch: ReturnType<typeof writeBatch>) => void;
-        const ops: BatchOp[] = [];
-        let added = 0;
-        let updated = 0;
-        let removed = 0;
-
-        for (const item of normalizedList) {
-          const safe = clampModelFields(item, uid);
-          const docRef = doc(db, 'users', uid, 'models', safe.id);
-          if (existingIds.has(safe.id)) {
-            updated += 1;
-            ops.push((batch) =>
-              batch.update(docRef, {
-                name: safe.name,
-                description: safe.description,
-                category: safe.category,
-                capability: safe.capability,
-                ctaLabel: safe.ctaLabel,
-                outputType: safe.outputType,
-                tags: safe.tags,
-                systemPrompt: safe.systemPrompt,
-                inputSchema: safe.inputSchema,
-                updatedAt: serverTimestamp(),
-              })
-            );
-          } else {
-            added += 1;
-            ops.push((batch) =>
-              batch.set(docRef, {
-                ...safe,
-                runCount: 0,
-                lastUsedAt: null,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp(),
-              })
-            );
-          }
-        }
-
-        if (mode === 'replace') {
-          for (const existingDoc of existingModelsSnap.docs) {
-            if (!incomingIds.has(existingDoc.id)) {
-              removed += 1;
-              const delRef = doc(db, 'users', uid, 'models', existingDoc.id);
-              ops.push((batch) => batch.delete(delRef));
-            }
-          }
-
-          let existingRunsSnap;
-          try {
-            existingRunsSnap = await getDocs(
-              query(collection(db, 'users', uid, 'runs'), where('ownerId', '==', uid))
-            );
-          } catch (err) {
-            handleFirestoreError(err, OperationType.LIST, runsPath);
-          }
-
-          for (const runDoc of existingRunsSnap.docs) {
-            const modelId = String(runDoc.data().modelId || '');
-            if (!incomingIds.has(modelId)) {
-              const delRunRef = doc(db, 'users', uid, 'runs', runDoc.id);
-              ops.push((batch) => batch.delete(delRunRef));
-            }
-          }
-        }
-
-        const CHUNK_SIZE = 400;
-        for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
-          const batch = writeBatch(db);
-          const chunk = ops.slice(i, i + CHUNK_SIZE);
-          for (const apply of chunk) {
-            apply(batch);
-          }
-          try {
-            await batch.commit();
-          } catch (err) {
-            handleFirestoreError(err, OperationType.WRITE, modelsPath);
-          }
-        }
-
-        return {
-          added,
-          updated,
-          removed,
-          total:
-            mode === 'replace'
-              ? normalizedList.length
-              : existingIds.size + added,
-        };
+      let existingModelsSnap;
+      try {
+        existingModelsSnap = await getDocs(
+          query(collection(db, 'users', uid, 'models'), where('ownerId', '==', uid))
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, modelsPath);
       }
 
-      // Guest / localStorage mode
-      const currentIds = new Set(models.map((m) => m.id));
+      const existingIds = new Set(existingModelsSnap.docs.map((d) => d.id));
+
+      type BatchOp = (batch: ReturnType<typeof writeBatch>) => void;
+      const ops: BatchOp[] = [];
       let added = 0;
       let updated = 0;
       let removed = 0;
 
       for (const item of normalizedList) {
-        if (currentIds.has(item.id)) updated += 1;
-        else added += 1;
+        const safe = clampModelFields(item, uid);
+        const docRef = doc(db, 'users', uid, 'models', safe.id);
+        if (existingIds.has(safe.id)) {
+          updated += 1;
+          ops.push((batch) =>
+            batch.update(docRef, {
+              name: safe.name,
+              description: safe.description,
+              category: safe.category,
+              capability: safe.capability,
+              ctaLabel: safe.ctaLabel,
+              outputType: safe.outputType,
+              tags: safe.tags,
+              systemPrompt: safe.systemPrompt,
+              inputSchema: safe.inputSchema,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        } else {
+          added += 1;
+          ops.push((batch) =>
+            batch.set(docRef, {
+              ...safe,
+              runCount: 0,
+              lastUsedAt: null,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
       }
 
-      let nextModels: MiniModel[];
       if (mode === 'replace') {
-        removed = models.filter((m) => !incomingIds.has(m.id)).length;
-        nextModels = normalizedList;
-        const nextRuns = runs.filter((r) => incomingIds.has(r.modelId));
-        setRuns(nextRuns);
-        persistLocalRuns(nextRuns);
-      } else {
-        const mergedExisting = models.map((existing) =>
-          deduped.has(existing.id) ? deduped.get(existing.id)! : existing
-        );
-        const brandNew = normalizedList.filter((m) => !currentIds.has(m.id));
-        nextModels = [...brandNew, ...mergedExisting];
+        for (const existingDoc of existingModelsSnap.docs) {
+          if (!incomingIds.has(existingDoc.id)) {
+            removed += 1;
+            const delRef = doc(db, 'users', uid, 'models', existingDoc.id);
+            ops.push((batch) => batch.delete(delRef));
+          }
+        }
+
+        let existingRunsSnap;
+        try {
+          existingRunsSnap = await getDocs(
+            query(collection(db, 'users', uid, 'runs'), where('ownerId', '==', uid))
+          );
+        } catch (err) {
+          handleFirestoreError(err, OperationType.LIST, runsPath);
+        }
+
+        for (const runDoc of existingRunsSnap.docs) {
+          const modelId = String(runDoc.data().modelId || '');
+          if (!incomingIds.has(modelId)) {
+            const delRunRef = doc(db, 'users', uid, 'runs', runDoc.id);
+            ops.push((batch) => batch.delete(delRunRef));
+          }
+        }
       }
 
-      setModels(nextModels);
-      persistLocalModels(nextModels);
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        const chunk = ops.slice(i, i + CHUNK_SIZE);
+        for (const apply of chunk) {
+          apply(batch);
+        }
+        try {
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, modelsPath);
+        }
+      }
 
       return {
         added,
         updated,
         removed,
-        total: nextModels.length,
+        total:
+          mode === 'replace'
+            ? normalizedList.length
+            : existingIds.size + added,
       };
     },
-    [user, models, runs, persistLocalModels, persistLocalRuns]
+    [user]
+  );
+
+  const shareModel = useCallback(
+    async (model: MiniModel): Promise<ShareModelResult> => {
+      if (!user) {
+        throw new Error('Authentication required to share models.');
+      }
+
+      const uid = sanitizeId(user.uid);
+      const clamped = clampModelFields(model, uid);
+      const authorName =
+        (user.displayName || 'QuiMo Builder').trim().slice(0, 100) ||
+        'QuiMo Builder';
+
+      let shareId = sanitizeId(`${clamped.id}-${uid.slice(0, 8)}`);
+      let sharePath = `sharedModels/${shareId}`;
+      let shareRef = doc(db, 'sharedModels', shareId);
+
+      let existingSnap;
+      try {
+        existingSnap = await getDoc(shareRef);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, sharePath);
+      }
+
+      if (existingSnap.exists() && existingSnap.data().ownerId === uid) {
+        try {
+          await updateDoc(shareRef, {
+            authorName,
+            name: clamped.name,
+            description: clamped.description,
+            category: clamped.category,
+            capability: clamped.capability,
+            ctaLabel: clamped.ctaLabel,
+            outputType: clamped.outputType,
+            tags: clamped.tags,
+            systemPrompt: clamped.systemPrompt,
+            inputSchema: clamped.inputSchema,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, sharePath);
+        }
+        return {
+          shareId,
+          path: `/share/${shareId}`,
+          isCloud: true,
+        };
+      }
+
+      if (existingSnap.exists()) {
+        shareId = sanitizeId(
+          `${clamped.id.slice(0, 100)}-${uid.slice(0, 8)}-${Date.now().toString(36)}`
+        );
+        sharePath = `sharedModels/${shareId}`;
+        shareRef = doc(db, 'sharedModels', shareId);
+      }
+
+      try {
+        await setDoc(shareRef, {
+          id: shareId,
+          ownerId: uid,
+          sourceModelId: clamped.id,
+          authorName,
+          name: clamped.name,
+          description: clamped.description,
+          category: clamped.category,
+          capability: clamped.capability,
+          ctaLabel: clamped.ctaLabel,
+          outputType: clamped.outputType,
+          tags: clamped.tags,
+          systemPrompt: clamped.systemPrompt,
+          inputSchema: clamped.inputSchema,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, sharePath);
+      }
+
+      return {
+        shareId,
+        path: `/share/${shareId}`,
+        isCloud: true,
+      };
+    },
+    [user]
+  );
+
+  const unshareModel = useCallback(
+    async (shareId: string): Promise<void> => {
+      if (!user) return;
+      const safeShareId = sanitizeId(shareId);
+      const sharePath = `sharedModels/${safeShareId}`;
+      try {
+        await deleteDoc(doc(db, 'sharedModels', safeShareId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, sharePath);
+      }
+    },
+    [user]
   );
 
   const resetWorkspace = useCallback(() => {
-    if (user) {
-      const uid = sanitizeId(user.uid);
-      void (async () => {
-        const batch = writeBatch(db);
-        for (const seed of SEED_MODELS) {
-          const safe = clampModelFields(seed, uid);
-          const docRef = doc(db, 'users', uid, 'models', safe.id);
-          batch.set(docRef, {
-            ...safe,
-            runCount: 0,
-            lastUsedAt: null,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-        try {
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `users/${uid}/models`);
-        }
-      })();
-      return;
-    }
-
-    setModels(SEED_MODELS);
-    setRuns(SEED_RUNS);
-    persistLocalModels(SEED_MODELS);
-    persistLocalRuns(SEED_RUNS);
-  }, [user, persistLocalModels, persistLocalRuns]);
+    if (!user) return;
+    const uid = sanitizeId(user.uid);
+    void (async () => {
+      const batch = writeBatch(db);
+      for (const seed of SEED_MODELS) {
+        const safe = clampModelFields(seed, uid);
+        const docRef = doc(db, 'users', uid, 'models', safe.id);
+        batch.set(docRef, {
+          ...safe,
+          runCount: 0,
+          lastUsedAt: null,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}/models`);
+      }
+    })();
+  }, [user]);
 
   return (
     <WorkspaceContext.Provider
@@ -1163,6 +1173,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         deleteModel,
         duplicateModel,
         importModels,
+        shareModel,
+        unshareModel,
         recordRun,
         resetWorkspace,
       }}

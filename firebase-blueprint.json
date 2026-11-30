@@ -193,6 +193,102 @@
         "durationMs",
         "executedAt"
       ]
+    },
+    "SharedModel": {
+      "title": "SharedModel",
+      "description": "Publicly viewable snapshot of a mini-model schema shared by its verified owner (no PII).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceModelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "capability": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ctaLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "outputType": {
+          "type": "string",
+          "enum": ["structured", "text", "image"]
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list (0..8) of lowercase searchable tags (1..32 chars each)."
+        },
+        "systemPrompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "inputSchema": {
+          "type": "object",
+          "description": "Contains fields array (1..12 field definitions)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "sourceModelId",
+        "authorName",
+        "name",
+        "description",
+        "category",
+        "capability",
+        "ctaLabel",
+        "outputType",
+        "systemPrompt",
+        "inputSchema",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -207,6 +303,10 @@
     "/users/{userId}/runs/{runId}": {
       "schema": { "$ref": "#/entities/ModelRun" },
       "description": "Execution history records linked to the user's mini-models."
+    },
+    "/sharedModels/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedModel" },
+      "description": "Publicly readable mini-model schema snapshots referenced by direct shareId URL."
     }
   }
 }

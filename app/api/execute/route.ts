@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractJsonObject, generateWithGemma } from '@/lib/ai';
+import { requireVerifiedFirebaseUser } from '@/lib/server-auth';
 import type {
   MiniModel,
   PosterOutputData,
@@ -174,6 +175,11 @@ function normalizePosterData(
 export async function POST(req: NextRequest) {
   const startedAt = Date.now();
   try {
+    const authResult = await requireVerifiedFirebaseUser(req);
+    if (!authResult.ok) {
+      return authResult.response;
+    }
+
     const body = (await req.json()) as {
       model?: MiniModel;
       inputs?: Record<string, string | number | boolean | string[]>;

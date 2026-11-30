@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractJsonObject, generateWithGemma } from '@/lib/ai';
+import { requireVerifiedFirebaseUser } from '@/lib/server-auth';
 import type { FieldType, MiniModel, ModelField, OutputType } from '@/lib/types';
 
 function slugify(input: string): string {
@@ -76,6 +77,11 @@ interface ArchitectSchemaPayload {
 
 export async function POST(req: NextRequest) {
   try {
+    const authResult = await requireVerifiedFirebaseUser(req);
+    if (!authResult.ok) {
+      return authResult.response;
+    }
+
     const body = (await req.json()) as { prompt?: string };
     const prompt = body?.prompt?.trim();
 

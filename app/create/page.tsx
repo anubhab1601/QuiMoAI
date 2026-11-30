@@ -15,6 +15,7 @@ import {
 import { WorkspaceShell } from '@/components/workspace-shell';
 import { useWorkspace } from '@/components/workspace-provider';
 import { useRegisterShortcuts, useShortcuts } from '@/components/shortcut-provider';
+import { auth } from '@/lib/firebase';
 import { SEED_MODELS } from '@/lib/seed-models';
 import { ConfigureModelModal } from '@/components/configure-model-modal';
 import type { MiniModel } from '@/lib/types';
@@ -98,15 +99,27 @@ function CreateModelContent() {
       return;
     }
 
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      setStatus('error');
+      setErrorMessage('Please sign in or register to generate models.');
+      setFieldErrors([]);
+      return;
+    }
+
     setStatus('generating');
     setErrorMessage(null);
     setFieldErrors([]);
     setSavedNotice(false);
 
     try {
+      const idToken = await currentUser.getIdToken();
       const res = await fetch('/api/architect', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({ prompt: trimmed }),
       });
 

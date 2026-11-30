@@ -78,7 +78,7 @@ export function CommandPalette({
   const allItems = useMemo<PaletteItem[]>(() => {
     const items: PaletteItem[] = [];
 
-    if (onRunActiveTrigger) {
+    if (user && onRunActiveTrigger) {
       items.push({
         id: 'action-trigger',
         group: 'Current Screen',
@@ -94,7 +94,7 @@ export function CommandPalette({
       });
     }
 
-    if (onRunActiveSave) {
+    if (user && onRunActiveSave) {
       items.push({
         id: 'action-save',
         group: 'Current Screen',
@@ -110,48 +110,59 @@ export function CommandPalette({
       });
     }
 
-    const navRoutes = [
-      {
-        id: 'nav-dashboard',
-        href: '/dashboard',
-        title: 'Dashboard',
-        subtitle: 'Workspace overview, metrics, and quick model generator',
-        keywords: 'dashboard home overview metrics workspace',
-        icon: LayoutDashboard,
-      },
-      {
-        id: 'nav-create',
-        href: '/create',
-        title: 'Create Mini-Model',
-        subtitle: 'Describe a tool in plain English with Meta-AI Architect',
-        keywords: 'create new build architect prompt generator',
-        icon: PlusSquare,
-      },
-      {
-        id: 'nav-library',
-        href: '/library',
-        title: 'My Models (Library)',
-        subtitle: 'Search, filter, configure, export, and restore saved models',
-        keywords: 'library models saved collection export import backup',
-        icon: FolderOpen,
-      },
-      {
-        id: 'nav-settings',
-        href: '/settings',
-        title: 'Settings',
-        subtitle: 'Theme, Google account sync, and workspace data',
-        keywords: 'settings preferences theme dark light account profile',
-        icon: Settings,
-      },
-      {
-        id: 'nav-home',
-        href: '/',
-        title: 'Landing Page',
-        subtitle: 'QuiMo overview and example generated mini-models',
-        keywords: 'landing start intro welcome',
-        icon: Home,
-      },
-    ];
+    const navRoutes = user
+      ? [
+          {
+            id: 'nav-dashboard',
+            href: '/dashboard',
+            title: 'Dashboard',
+            subtitle: 'Workspace overview, metrics, and quick model generator',
+            keywords: 'dashboard home overview metrics workspace',
+            icon: LayoutDashboard,
+          },
+          {
+            id: 'nav-create',
+            href: '/create',
+            title: 'Create Mini-Model',
+            subtitle: 'Describe a tool in plain English with Meta-AI Architect',
+            keywords: 'create new build architect prompt generator',
+            icon: PlusSquare,
+          },
+          {
+            id: 'nav-library',
+            href: '/library',
+            title: 'My Models (Library)',
+            subtitle: 'Search, filter, configure, export, and restore saved models',
+            keywords: 'library models saved collection export import backup',
+            icon: FolderOpen,
+          },
+          {
+            id: 'nav-settings',
+            href: '/settings',
+            title: 'Settings',
+            subtitle: 'Theme, Google account sync, and workspace data',
+            keywords: 'settings preferences theme dark light account profile',
+            icon: Settings,
+          },
+          {
+            id: 'nav-home',
+            href: '/',
+            title: 'Landing Page',
+            subtitle: 'QuiMo overview and example generated mini-models',
+            keywords: 'landing start intro welcome',
+            icon: Home,
+          },
+        ]
+      : [
+          {
+            id: 'nav-home',
+            href: '/',
+            title: 'Landing Page',
+            subtitle: 'QuiMo overview and account access',
+            keywords: 'landing start intro welcome',
+            icon: Home,
+          },
+        ];
 
     for (const route of navRoutes) {
       items.push({
@@ -169,35 +180,37 @@ export function CommandPalette({
       });
     }
 
-    const sortedModels = [...models].sort((a, b) => {
-      const ta = new Date(a.lastUsedAt || a.createdAt).getTime();
-      const tb = new Date(b.lastUsedAt || b.createdAt).getTime();
-      return tb - ta;
-    });
-
-    for (const model of sortedModels) {
-      const outputLabel =
-        model.outputType === 'structured'
-          ? 'Structured'
-          : model.outputType === 'image'
-            ? 'Image'
-            : 'Text';
-      const tagsText = (model.tags || []).map((t) => `#${t}`).join(' ');
-      items.push({
-        id: `model-${model.id}`,
-        group: 'Mini-Models',
-        title: model.name,
-        subtitle: `${model.category} · ${outputLabel} · ${model.runCount} runs${
-          tagsText ? ` · ${tagsText}` : ''
-        }`,
-        keywords: `${model.name} ${model.category} ${model.capability} ${model.description} ${tagsText}`,
-        isCurrent: pathname === `/model/${model.id}/run`,
-        icon: Play,
-        onSelect: () => {
-          onClose();
-          router.push(`/model/${model.id}/run`);
-        },
+    if (user) {
+      const sortedModels = [...models].sort((a, b) => {
+        const ta = new Date(a.lastUsedAt || a.createdAt).getTime();
+        const tb = new Date(b.lastUsedAt || b.createdAt).getTime();
+        return tb - ta;
       });
+
+      for (const model of sortedModels) {
+        const outputLabel =
+          model.outputType === 'structured'
+            ? 'Structured'
+            : model.outputType === 'image'
+              ? 'Image'
+              : 'Text';
+        const tagsText = (model.tags || []).map((t) => `#${t}`).join(' ');
+        items.push({
+          id: `model-${model.id}`,
+          group: 'Mini-Models',
+          title: model.name,
+          subtitle: `${model.category} · ${outputLabel} · ${model.runCount} runs${
+            tagsText ? ` · ${tagsText}` : ''
+          }`,
+          keywords: `${model.name} ${model.category} ${model.capability} ${model.description} ${tagsText}`,
+          isCurrent: pathname === `/model/${model.id}/run`,
+          icon: Play,
+          onSelect: () => {
+            onClose();
+            router.push(`/model/${model.id}/run`);
+          },
+        });
+      }
     }
 
     items.push({
@@ -215,7 +228,7 @@ export function CommandPalette({
       },
     });
 
-    if (models.length > 0) {
+    if (user && models.length > 0) {
       items.push({
         id: 'workspace-export',
         group: 'Workspace',
@@ -243,11 +256,11 @@ export function CommandPalette({
     items.push({
       id: 'workspace-auth',
       group: 'Workspace',
-      title: user ? 'Sign out of Google Account' : 'Sign in with Google',
+      title: user ? 'Sign out of Google Account' : 'Sign in / Register with Google',
       subtitle: user
         ? `Signed in as ${user.email || user.displayName || 'Workspace User'}`
-        : 'Sync models and run history to Cloud Firestore',
-      keywords: 'auth login signin signout google account firebase',
+        : 'Authenticate with Google to unlock QuiMo workspace',
+      keywords: 'auth login signin signout register google account firebase',
       icon: user ? LogOut : LogIn,
       onSelect: () => {
         onClose();

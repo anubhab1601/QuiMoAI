@@ -118,6 +118,36 @@ service cloud.firestore {
         && data.executedAt is timestamp;
     }
 
+    function isValidSharedModel(data, shareId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'sourceModelId', 'authorName', 'name', 'description',
+          'category', 'capability', 'ctaLabel', 'outputType', 'systemPrompt',
+          'inputSchema', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'sourceModelId', 'authorName', 'name', 'description',
+          'category', 'capability', 'ctaLabel', 'outputType', 'tags',
+          'systemPrompt', 'inputSchema', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == shareId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.sourceModelId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 500
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.capability is string && data.capability.size() >= 1 && data.capability.size() <= 80
+        && data.ctaLabel is string && data.ctaLabel.size() >= 1 && data.ctaLabel.size() <= 50
+        && data.outputType is string && (data.outputType == 'structured' || data.outputType == 'text' || data.outputType == 'image')
+        && (!data.keys().hasAny(['tags']) || isValidTags(data.tags))
+        && data.systemPrompt is string && data.systemPrompt.size() >= 1 && data.systemPrompt.size() <= 4000
+        && isValidInputSchema(data.inputSchema)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // User profile & preferences (PII strictly restricted to verified owner)
     match /users/{userId} {
       allow get: if isValidId(userId) && isVerifiedOwner(userId);
@@ -188,6 +218,33 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(userId) && isValidId(runId) && isVerifiedOwner(userId);
       }
+    }
+
+    // Shared mini-model schemas (authenticated get by shareId; listing disabled)
+    match /sharedModels/{shareId} {
+      allow get: if isValidId(shareId) && isVerifiedUser();
+      allow list: if false;
+      allow create: if isValidId(shareId)
+        && isVerifiedUser()
+        && isValidSharedModel(incoming(), shareId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(shareId)
+        && isVerifiedUser()
+        && isValidSharedModel(incoming(), shareId)
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().sourceModelId == existing().sourceModelId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'authorName', 'name', 'description', 'category', 'capability',
+          'ctaLabel', 'outputType', 'tags', 'systemPrompt', 'inputSchema', 'updatedAt'
+        ]);
+      allow delete: if isValidId(shareId)
+        && isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
     }
   }
 }

@@ -12,6 +12,7 @@ import {
   CopyPlus,
   Trash2,
   RotateCcw,
+  Clock,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/workspace-shell';
 import { useWorkspace } from '@/components/workspace-provider';
@@ -29,9 +30,11 @@ import type { MiniModel } from '@/lib/types';
 
 function formatRelativeDate(iso: string | null): string {
   if (!iso) return 'Never used';
-  const diffMs = Date.now() - new Date(iso).getTime();
-  const hours = Math.floor(diffMs / (1000 * 60 * 60));
-  if (hours < 1) return 'Used just now';
+  const diffMs = Math.max(0, Date.now() - new Date(iso).getTime());
+  const minutes = Math.floor(diffMs / (1000 * 60));
+  if (minutes < 1) return 'Used just now';
+  if (minutes < 60) return `Used ${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
   if (hours < 24) return `Used ${hours}h ago`;
   if (hours < 48) return 'Used Yesterday';
   return `Used ${new Date(iso).toLocaleDateString('en-US', {
@@ -121,6 +124,57 @@ export default function DashboardPage() {
     if (filtersActive) return filteredModels;
     return sortedModels.slice(0, 3);
   }, [filtersActive, filteredModels, sortedModels]);
+
+  const templateActivity = useMemo(() => {
+    const entries = SUGGESTED_TEMPLATES.map((tpl) => {
+      const matchedModel = models.find(
+        (m) =>
+          (tpl.linkedModelId && m.id === tpl.linkedModelId) ||
+          m.name.toLowerCase() === tpl.title.toLowerCase()
+      );
+      const latestRun = matchedModel
+        ? runs.find((r) => r.modelId === matchedModel.id)
+        : undefined;
+
+      const modelLastMs = matchedModel?.lastUsedAt
+        ? new Date(matchedModel.lastUsedAt).getTime()
+        : 0;
+      const runLastMs = latestRun?.executedAt
+        ? new Date(latestRun.executedAt).getTime()
+        : 0;
+
+      const lastUsedMs = Math.max(modelLastMs, runLastMs);
+      const lastUsedIso =
+        lastUsedMs > 0
+          ? runLastMs >= modelLastMs && latestRun
+            ? latestRun.executedAt
+            : matchedModel?.lastUsedAt || null
+          : null;
+
+      return {
+        id: tpl.id,
+        lastUsedIso,
+        lastUsedMs,
+        runCount: matchedModel?.runCount ?? 0,
+      };
+    });
+
+    const usedSorted = [...entries]
+      .filter((e) => e.lastUsedMs > 0)
+      .sort((a, b) => b.lastUsedMs - a.lastUsedMs);
+
+    const recentIds = new Set(usedSorted.slice(0, 2).map((e) => e.id));
+
+    return new Map(
+      entries.map((entry) => [
+        entry.id,
+        {
+          ...entry,
+          isTopRecent: recentIds.has(entry.id),
+        },
+      ])
+    );
+  }, [models, runs]);
 
   const toggleCategoryFilter = (cat: string) => {
     setFilterState((prev) => ({
@@ -430,30 +484,68 @@ export default function DashboardPage() {
             Suggested Mini-Model Templates
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-            {SUGGESTED_TEMPLATES.map((tpl) => (
-              <Link
-                key={tpl.id}
-                href={
-                  tpl.linkedModelId
-                    ? `/model/${tpl.linkedModelId}/run`
-                    : `/create?prompt=${encodeURIComponent(tpl.prompt)}&autorun=1`
-                }
-                className="h-full bg-surface-low border border-outline-variant rounded-md p-4 flex flex-col justify-between gap-2.5 hover:bg-surface-lowest hover:border-primary transition-colors duration-150"
-              >
-                <header className="flex items-center justify-between gap-2">
-                  <h3 className="text-base font-semibold text-on-surface">
-                    {tpl.title}
-                  </h3>
-                  <ArrowUpRight
-                    className="w-[18px] h-[18px] text-primary shrink-0"
-                    aria-hidden="true"
-                  />
-                </header>
-                <p className="text-sm text-on-surface-variant leading-relaxed">
-                  {tpl.description}
-                </p>
-              </Link>
-            ))}
+            {SUGGESTED_TEMPLATES.map((tpl) => {
+              const meta = templateActivity.get(tpl.id);
+              return (
+                <Link
+                  key={tpl.id}
+                  href={
+                    tpl.linkedModelId
+                      ? `/model/${tpl.linkedModelId}/run`
+                      : `/create?prompt=${encodeURIComponent(tpl.prompt)}&autorun=1`
+                  }
+                  className="h-full bg-surface-low border border-outline-variant rounded-md p-4 flex flex-col justify-between gap-3 hover:bg-surface-lowest hover:border-primary transition-colors duration-150"
+                >
+                  <div className="flex flex-col gap-2">
+                    <header className="flex items-center justify-between gap-2">
+                      <h3 className="text-base font-semibold text-on-surface">
+                        {tpl.title}
+                      </h3>
+                      <ArrowUpRight
+                        className="w-[18px] h-[18px] text-primary shrink-0"
+                        aria-hidden="true"
+                      />
+                    </header>
+                    <p className="text-sm text-on-surface-variant leading-relaxed">
+                      {tpl.description}
+                    </p>
+                  </div>
+
+                  <footer className="pt-2.5 border-t border-outline-variant/60 flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                    {meta?.isTopRecent && meta.lastUsedIso ? (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+                          <Clock
+                            className="w-3.5 h-3.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>Recent</span>
+                        </span>
+                        <span className="text-outline">
+                          {formatRelativeDate(meta.lastUsedIso)}
+                        </span>
+                      </>
+                    ) : meta?.lastUsedIso ? (
+                      <>
+                        <span className="text-outline">
+                          {formatRelativeDate(meta.lastUsedIso)}
+                        </span>
+                        {meta.runCount > 0 && (
+                          <span className="text-outline">
+                            {meta.runCount} runs
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-outline">Quick start</span>
+                        <span className="text-outline">Template</span>
+                      </>
+                    )}
+                  </footer>
+                </Link>
+              );
+            })}
           </div>
         </section>
       </div>

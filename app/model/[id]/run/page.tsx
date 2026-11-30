@@ -9,12 +9,18 @@ import {
   Play,
   Loader2,
   History,
+  Share2,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/workspace-shell';
-import { useWorkspace } from '@/components/workspace-provider';
+import {
+  useWorkspace,
+  type ShareModelResult,
+} from '@/components/workspace-provider';
 import { useRegisterShortcuts, useShortcuts } from '@/components/shortcut-provider';
 import { OutputRenderer } from '@/components/output-renderer';
 import { ConfigureModelModal } from '@/components/configure-model-modal';
+import { ShareModelModal } from '@/components/share-model-modal';
+import { auth } from '@/lib/firebase';
 import type { MiniModel, ModelField, ModelRun } from '@/lib/types';
 
 function buildInitialInputs(
@@ -48,6 +54,8 @@ export default function ModelRuntimePage() {
     getRunsForModel,
     saveModel,
     updateModel,
+    shareModel,
+    unshareModel,
     recordRun,
     hydrated,
   } = useWorkspace();
@@ -67,6 +75,12 @@ export default function ModelRuntimePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showConfigure, setShowConfigure] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [shareDialog, setShareDialog] = useState<{
+    result: ShareModelResult;
+    url: string;
+    copied: boolean;
+  } | null>(null);
 
   const defaultInputs = useMemo(
     () => (model ? buildInitialInputs(model.inputSchema.fields) : {}),
@@ -103,13 +117,23 @@ export default function ModelRuntimePage() {
     if (e) e.preventDefault();
     if (!model) return;
 
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      setError('Please sign in or register to execute models.');
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
     try {
+      const idToken = await currentUser.getIdToken();
       const res = await fetch('/api/execute', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({ model, inputs }),
       });
 
@@ -171,8 +195,39 @@ export default function ModelRuntimePage() {
     }
   };
 
+  const handleShareModel = async () => {
+    if (!model || sharing) return;
+    setSharing(true);
+    try {
+      const result = await shareModel(model);
+      const url = `${window.location.origin}${result.path}`;
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+        showShortcutToast('Public schema link copied to clipboard.');
+      } catch {
+        // Clipboard access may require explicit click inside Share modal
+      }
+      setShareDialog({ result, url, copied });
+    } catch (err) {
+      let message = 'Unable to generate public share link.';
+      if (err instanceof Error && err.message) {
+        try {
+          const parsed = JSON.parse(err.message) as { error?: string };
+          message = parsed.error || err.message;
+        } catch {
+          message = err.message;
+        }
+      }
+      setError(message);
+    } finally {
+      setSharing(false);
+    }
+  };
+
   useRegisterShortcuts({
-    enabled: Boolean(model) && !showConfigure,
+    enabled: Boolean(model) && !showConfigure && !shareDialog,
     saveLabel: model ? `Save "${model.name}"` : 'Save Model',
     triggerLabel: model?.ctaLabel || 'Run Model',
     onSave: () => {
@@ -254,14 +309,29 @@ export default function ModelRuntimePage() {
       }
       headerRight={
         model ? (
-          <button
-            type="button"
-            onClick={() => setShowConfigure(true)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded bg-surface-lowest text-on-surface border border-outline-variant hover:bg-surface-low transition-colors duration-150 text-sm font-semibold whitespace-nowrap shrink-0"
-          >
-            <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Configure Model</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleShareModel()}
+              disabled={sharing}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded bg-surface-lowest text-on-surface border border-outline-variant hover:bg-surface-low transition-colors duration-150 text-sm font-semibold whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              {sharing ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+              ) : (
+                <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>{sharing ? 'Sharing...' : 'Share'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowConfigure(true)}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded bg-surface-lowest text-on-surface border border-outline-variant hover:bg-surface-low transition-colors duration-150 text-sm font-semibold whitespace-nowrap shrink-0"
+            >
+              <SlidersHorizontal className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Configure Model</span>
+            </button>
+          </div>
         ) : null
       }
     >
@@ -535,6 +605,24 @@ export default function ModelRuntimePage() {
             updateModel(updated.id, () => updated);
             setUserInputs(buildInitialInputs(updated.inputSchema.fields));
           }}
+        />
+      )}
+
+      {shareDialog && model && (
+        <ShareModelModal
+          modelName={model.name}
+          shareResult={shareDialog.result}
+          shareUrl={shareDialog.url}
+          initialCopied={shareDialog.copied}
+          onClose={() => setShareDialog(null)}
+          onRevoke={
+            shareDialog.result.isCloud
+              ? async (sid) => {
+                  await unshareModel(sid);
+                  showShortcutToast('Public share link revoked.');
+                }
+              : undefined
+          }
         />
       )}
     </WorkspaceShell>
