@@ -30,10 +30,28 @@ function normalizeError(err: unknown): { status: number; message: string } {
       message: 'Free-tier model rate limit reached. Please wait a few seconds and try again.',
     };
   }
+  if (msg.includes('OPENROUTER_EMPTY_RESPONSE') || msg.includes('empty response')) {
+    return {
+      status: 502,
+      message: 'OpenRouter returned an empty response. Please try generating again.',
+    };
+  }
+  if (msg.includes('malformed JSON')) {
+    return {
+      status: 502,
+      message: 'Model returned malformed JSON schema. Please try generating again.',
+    };
+  }
   return {
     status: 500,
     message: msg || 'Failed to generate mini-model schema.',
   };
+}
+
+interface ArchitectFieldError {
+  field: string;
+  label: string;
+  message: string;
 }
 
 interface ArchitectSchemaPayload {
@@ -63,7 +81,33 @@ export async function POST(req: NextRequest) {
 
     if (!prompt || prompt.length < 5) {
       return NextResponse.json(
-        { error: 'Please describe the mini-model you want to build (at least 5 characters).' },
+        {
+          error: 'Please describe the mini-model you want to build (at least 5 characters).',
+          fieldErrors: [
+            {
+              field: 'prompt',
+              label: 'Natural-Language Request',
+              message:
+                'Describe your mini-model in at least 5 characters, including expected inputs and output format.',
+            },
+          ],
+        },
+        { status: 400 }
+      );
+    }
+
+    if (prompt.length > 2000) {
+      return NextResponse.json(
+        {
+          error: 'Prompt is too long (maximum 2,000 characters).',
+          fieldErrors: [
+            {
+              field: 'prompt',
+              label: 'Natural-Language Request',
+              message: 'Shorten your request to 2,000 characters or fewer.',
+            },
+          ],
+        },
         { status: 400 }
       );
     }
@@ -111,20 +155,30 @@ Return ONLY a JSON object with this exact shape:
   ]
 }`;
 
-    const { text } = await generateWithGemma({
+    const { text, modelUsed, rawOpenRouterBody } = await generateWithGemma({
       systemInstruction,
       prompt: `Design a complete, reusable QuiMo mini-model definition for the following user request:\n\n"${prompt}"`,
       jsonMode: true,
       temperature: 0.25,
+      traceContext: '/api/architect',
     });
 
-    const parsed = extractJsonObject<ArchitectSchemaPayload>(text);
+    console.log('[/api/architect] Raw OpenRouter response before parsing:', {
+      modelUsed,
+      rawOpenRouterBody: rawOpenRouterBody.slice(0, 4000),
+      rawTextPreview: typeof text === 'string' ? text.slice(0, 2000) : text,
+    });
+
+    if (typeof text !== 'string' || text.trim().length === 0) {
+      return NextResponse.json(
+        { error: 'OpenRouter returned an empty response. Please try generating again.' },
+        { status: 502 }
+      );
+    }
+
+    const parsed = extractJsonObject<ArchitectSchemaPayload>(text.trim());
 
     const validOutputTypes: OutputType[] = ['structured', 'text', 'image'];
-    const outputType: OutputType = validOutputTypes.includes(parsed.outputType as OutputType)
-      ? (parsed.outputType as OutputType)
-      : 'text';
-
     const validFieldTypes: FieldType[] = [
       'text',
       'textarea',
@@ -133,6 +187,80 @@ Return ONLY a JSON object with this exact shape:
       'multiselect',
       'boolean',
     ];
+
+    const schemaErrors: ArchitectFieldError[] = [];
+
+    if (!parsed || typeof parsed !== 'object' || Object.keys(parsed).length === 0) {
+      schemaErrors.push({
+        field: 'schema',
+        label: 'Generated Schema',
+        message: 'Meta-AI Architect returned an empty JSON object. Try specifying the inputs and output format clearly.',
+      });
+    } else {
+      if (!parsed.name || !String(parsed.name).trim()) {
+        schemaErrors.push({
+          field: 'name',
+          label: 'Model Name',
+          message: 'Could not infer a model name from your request.',
+        });
+      }
+      if (!parsed.description || !String(parsed.description).trim()) {
+        schemaErrors.push({
+          field: 'description',
+          label: 'Description',
+          message: 'Could not determine the model purpose or output description.',
+        });
+      }
+      if (
+        !parsed.outputType ||
+        !validOutputTypes.includes(parsed.outputType as OutputType)
+      ) {
+        schemaErrors.push({
+          field: 'outputType',
+          label: 'Output Format',
+          message: 'Specify whether you want a table/schedule (structured), document/guide (text), or visual poster (image).',
+        });
+      }
+      if (!Array.isArray(parsed.inputFields) || parsed.inputFields.length === 0) {
+        schemaErrors.push({
+          field: 'inputFields',
+          label: 'Input Fields',
+          message: 'No input fields were detected. Mention what inputs the user should provide (e.g., topic, audience, ingredients).',
+        });
+      } else {
+        parsed.inputFields.slice(0, 7).forEach((f, idx) => {
+          const hasIdentity = Boolean(f?.label?.trim() || f?.name?.trim());
+          if (!hasIdentity) {
+            schemaErrors.push({
+              field: `inputFields[${idx}].label`,
+              label: `Input Field ${idx + 1}`,
+              message: 'Generated input field is missing both a name and label.',
+            });
+          }
+          if (f?.type && !validFieldTypes.includes(f.type as FieldType)) {
+            schemaErrors.push({
+              field: `inputFields[${idx}].type`,
+              label: f.label?.trim() || `Input Field ${idx + 1}`,
+              message: `Unsupported field type "${f.type}".`,
+            });
+          }
+        });
+      }
+    }
+
+    if (schemaErrors.length > 0) {
+      return NextResponse.json(
+        {
+          error: 'Meta-AI Architect could not validate the generated schema. Review the details below and refine your prompt.',
+          fieldErrors: schemaErrors,
+        },
+        { status: 422 }
+      );
+    }
+
+    const outputType: OutputType = validOutputTypes.includes(parsed.outputType as OutputType)
+      ? (parsed.outputType as OutputType)
+      : 'text';
 
     const rawFields = Array.isArray(parsed.inputFields) ? parsed.inputFields : [];
     const fields: ModelField[] = rawFields.slice(0, 7).map((f, idx) => {
@@ -186,14 +314,19 @@ Return ONLY a JSON object with this exact shape:
     });
 
     if (fields.length === 0) {
-      fields.push({
-        name: 'topic_or_input',
-        label: 'Input Details',
-        type: 'textarea',
-        required: true,
-        placeholder: 'Describe what you want generated...',
-        defaultValue: '',
-      });
+      return NextResponse.json(
+        {
+          error: 'Architect generated a schema without input fields. Please refine your prompt.',
+          fieldErrors: [
+            {
+              field: 'inputFields',
+              label: 'Input Fields',
+              message: 'Include at least one input field in your description.',
+            },
+          ],
+        },
+        { status: 422 }
+      );
     }
 
     const cleanTags = Array.from(
@@ -243,6 +376,7 @@ Return ONLY a JSON object with this exact shape:
 
     return NextResponse.json({ model });
   } catch (err) {
+    console.error('[/api/architect] Schema generation failed:', err);
     const { status, message } = normalizeError(err);
     return NextResponse.json({ error: message }, { status });
   }

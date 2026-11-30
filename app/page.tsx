@@ -16,10 +16,12 @@ import { HERO_TRY_PROMPTS, STITCH_ASSETS } from '@/lib/seed-models';
 import { SafeImage } from '@/components/safe-image';
 import { MotionFade } from '@/components/motion-fade';
 import { useWorkspace } from '@/components/workspace-provider';
+import { useRegisterShortcuts, useShortcuts } from '@/components/shortcut-provider';
 
 export default function LandingPage() {
   const router = useRouter();
   const { user, authBusy, signInWithGoogle } = useWorkspace();
+  const { modKeyLabel } = useShortcuts();
   const [prompt, setPrompt] = useState('');
 
   const handleGenerate = (e?: React.FormEvent) => {
@@ -31,6 +33,11 @@ export default function LandingPage() {
     }
     router.push(`/create?prompt=${encodeURIComponent(trimmed)}&autorun=1`);
   };
+
+  useRegisterShortcuts({
+    triggerLabel: 'Generate Model',
+    onTrigger: () => handleGenerate(),
+  });
 
   const handleSignIn = async () => {
     const signedIn = await signInWithGoogle();
@@ -162,10 +169,14 @@ export default function LandingPage() {
                 </div>
                 <button
                   type="submit"
+                  aria-keyshortcuts="Meta+Enter Control+Enter"
                   className="inline-flex items-center justify-center gap-2 px-6 py-2 min-h-[40px] rounded bg-primary text-on-primary hover:bg-primary-container transition-colors duration-150 text-sm font-semibold whitespace-nowrap shrink-0"
                 >
                   <Sparkles className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>Generate Model</span>
+                  <kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono text-[11px] font-medium">
+                    {modKeyLabel}↵
+                  </kbd>
                 </button>
               </div>
             </form>

@@ -6,6 +6,7 @@ import {
 } from 'next/font/google';
 import './globals.css';
 import { WorkspaceProvider } from '@/components/workspace-provider';
+import { ShortcutProvider } from '@/components/shortcut-provider';
 import { FirebaseErrorBoundary } from '@/components/firebase-error-boundary';
 
 const wixDisplay = Wix_Madefor_Display({
@@ -60,7 +61,9 @@ export default function RootLayout({
     >
       <body className="bg-surface text-on-surface font-body antialiased min-h-screen">
         <FirebaseErrorBoundary>
-          <WorkspaceProvider>{children}</WorkspaceProvider>
+          <WorkspaceProvider>
+            <ShortcutProvider>{children}</ShortcutProvider>
+          </WorkspaceProvider>
         </FirebaseErrorBoundary>
       </body>
     </html>

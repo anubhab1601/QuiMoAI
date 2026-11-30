@@ -10,9 +10,11 @@ import {
   Check,
   AlertCircle,
   Loader2,
+  Save,
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/workspace-shell';
 import { useWorkspace } from '@/components/workspace-provider';
+import { useRegisterShortcuts, useShortcuts } from '@/components/shortcut-provider';
 import { SEED_MODELS } from '@/lib/seed-models';
 import { ConfigureModelModal } from '@/components/configure-model-modal';
 import type { MiniModel } from '@/lib/types';
@@ -35,10 +37,17 @@ const EXAMPLE_REQUESTS = [
   },
 ];
 
+interface ArchitectFieldError {
+  field: string;
+  label?: string;
+  message: string;
+}
+
 function CreateModelContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { saveModel } = useWorkspace();
+  const { modKeyLabel, showShortcutToast } = useShortcuts();
 
   const initialPromptParam = searchParams.get('prompt');
   const shouldAutoRun = searchParams.get('autorun') === '1';
@@ -53,6 +62,7 @@ function CreateModelContent() {
     'validated'
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<ArchitectFieldError[]>([]);
   const [copiedJson, setCopiedJson] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [showConfigure, setShowConfigure] = useState(false);
@@ -63,14 +73,34 @@ function CreateModelContent() {
     const trimmed = promptToRun.trim();
     if (trimmed.length < 5) {
       setStatus('error');
-      setErrorMessage(
-        'Please describe the mini-model you want to build (at least 5 characters).'
-      );
+      setErrorMessage('Your model description is too short to generate a schema.');
+      setFieldErrors([
+        {
+          field: 'prompt',
+          label: 'Natural-Language Request',
+          message:
+            'Enter at least 5 characters describing the inputs, purpose, and expected output format.',
+        },
+      ]);
+      return;
+    }
+
+    if (trimmed.length > 2000) {
+      setStatus('error');
+      setErrorMessage('Your model description exceeds the 2,000-character limit.');
+      setFieldErrors([
+        {
+          field: 'prompt',
+          label: 'Natural-Language Request',
+          message: 'Shorten your request to 2,000 characters or fewer.',
+        },
+      ]);
       return;
     }
 
     setStatus('generating');
     setErrorMessage(null);
+    setFieldErrors([]);
     setSavedNotice(false);
 
     try {
@@ -80,21 +110,68 @@ function CreateModelContent() {
         body: JSON.stringify({ prompt: trimmed }),
       });
 
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         model?: MiniModel;
         error?: string;
-      };
-
-      if (!res.ok || !data.model) {
+        fieldErrors?: ArchitectFieldError[];
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
         throw new Error(
-          data.error || 'Failed to generate mini-model schema.'
+          'Meta-AI Architect returned an unexpected response. Please try again.'
         );
       }
 
+      const parsedFieldErrors: ArchitectFieldError[] = Array.isArray(
+        data.fieldErrors
+      )
+        ? data.fieldErrors.filter(
+            (item): item is ArchitectFieldError =>
+              Boolean(item && typeof item.message === 'string')
+          )
+        : [];
+
+      if (!res.ok || !data.model) {
+        setStatus('error');
+        setErrorMessage(
+          data.error || 'Failed to generate mini-model schema.'
+        );
+        setFieldErrors(parsedFieldErrors);
+        return;
+      }
+
+      const clientFieldIssues: ArchitectFieldError[] = [];
+      if (!data.model.name?.trim()) {
+        clientFieldIssues.push({
+          field: 'name',
+          label: 'Model Name',
+          message: 'Generated schema is missing a model name.',
+        });
+      }
+      if (!data.model.inputSchema?.fields?.length) {
+        clientFieldIssues.push({
+          field: 'inputFields',
+          label: 'Input Fields',
+          message:
+            'Generated schema contains no input fields. Specify the inputs your model needs.',
+        });
+      }
+
+      if (clientFieldIssues.length > 0) {
+        setStatus('error');
+        setErrorMessage('Generated schema failed validation.');
+        setFieldErrors(clientFieldIssues);
+        return;
+      }
+
       setDraftModel(data.model);
+      setFieldErrors([]);
       setStatus('validated');
     } catch (err) {
       setStatus('error');
+      setFieldErrors([]);
       setErrorMessage(
         err instanceof Error
           ? err.message
@@ -106,9 +183,19 @@ function CreateModelContent() {
   useEffect(() => {
     if (shouldAutoRun && initialPromptParam && !autoRanRef.current) {
       autoRanRef.current = true;
-      handleGenerate(initialPromptParam);
+      queueMicrotask(() => {
+        void handleGenerate(initialPromptParam);
+      });
     }
   }, [shouldAutoRun, initialPromptParam, handleGenerate]);
+
+  const handleSaveModelOnly = useCallback(() => {
+    const saved = saveModel(draftModel);
+    setDraftModel(saved);
+    setSavedNotice(true);
+    showShortcutToast(`Saved "${saved.name}" to your library.`);
+    setTimeout(() => setSavedNotice(false), 2500);
+  }, [draftModel, saveModel, showShortcutToast]);
 
   const handleSaveAndConfigure = () => {
     const saved = saveModel(draftModel);
@@ -122,6 +209,18 @@ function CreateModelContent() {
     const saved = saveModel(draftModel);
     router.push(`/model/${saved.id}/run`);
   };
+
+  useRegisterShortcuts({
+    enabled: !showConfigure,
+    saveLabel: `Save "${draftModel.name}"`,
+    triggerLabel: 'Generate Mini-Model',
+    onSave: handleSaveModelOnly,
+    onTrigger: () => {
+      if (status !== 'generating') {
+        void handleGenerate(requestText);
+      }
+    },
+  });
 
   const handleCopyJson = async () => {
     const formatted = JSON.stringify(
@@ -185,10 +284,29 @@ function CreateModelContent() {
               <textarea
                 rows={5}
                 value={requestText}
-                onChange={(e) => setRequestText(e.target.value)}
+                aria-invalid={fieldErrors.some((fe) => fe.field === 'prompt')}
+                onChange={(e) => {
+                  setRequestText(e.target.value);
+                  if (fieldErrors.some((fe) => fe.field === 'prompt')) {
+                    setFieldErrors((prev) =>
+                      prev.filter((fe) => fe.field !== 'prompt')
+                    );
+                  }
+                }}
                 placeholder="Describe inputs, purpose, and expected output format..."
-                className="w-full px-4 py-2.5 rounded bg-surface-low border border-outline-variant text-sm text-on-surface focus:border-primary focus:outline-none"
+                className={`w-full px-4 py-2.5 rounded bg-surface-low border text-sm text-on-surface focus:outline-none ${
+                  fieldErrors.some((fe) => fe.field === 'prompt')
+                    ? 'border-error focus:border-error'
+                    : 'border-outline-variant focus:border-primary'
+                }`}
               />
+              {fieldErrors
+                .filter((fe) => fe.field === 'prompt')
+                .map((fe, idx) => (
+                  <span key={idx} className="text-xs text-error font-medium">
+                    {fe.message}
+                  </span>
+                ))}
             </label>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -211,6 +329,7 @@ function CreateModelContent() {
               type="button"
               disabled={status === 'generating'}
               onClick={() => handleGenerate(requestText)}
+              aria-keyshortcuts="Meta+Enter Control+Enter"
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[42px] rounded bg-primary text-on-primary hover:bg-primary-container disabled:opacity-70 transition-colors duration-150 text-sm font-semibold whitespace-nowrap"
             >
               {status === 'generating' ? (
@@ -225,6 +344,9 @@ function CreateModelContent() {
                 <>
                   <Sparkles className="w-4 h-4" aria-hidden="true" />
                   <span>Generate Mini-Model</span>
+                  <kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono text-[11px] font-medium">
+                    {modKeyLabel}↵
+                  </kbd>
                 </>
               )}
             </button>
@@ -263,9 +385,26 @@ function CreateModelContent() {
             </div>
 
             {status === 'error' && errorMessage ? (
-              <div className="flex items-start gap-2 text-sm text-error">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <p>{errorMessage}</p>
+              <div role="alert" className="flex flex-col gap-2.5 text-sm">
+                <div className="flex items-start gap-2 text-error">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <p className="font-medium">{errorMessage}</p>
+                </div>
+                {fieldErrors.length > 0 && (
+                  <ul className="pl-6 list-disc space-y-1.5 text-xs text-on-surface-variant">
+                    {fieldErrors.map((fe, idx) => (
+                      <li key={`${fe.field}-${idx}`}>
+                        <span className="font-semibold text-on-surface">
+                          {fe.label || fe.field}
+                        </span>
+                        <span className="font-mono text-outline ml-1">
+                          ({fe.field})
+                        </span>
+                        : {fe.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ) : (
               <p className="text-sm text-on-surface-variant">
@@ -406,11 +545,23 @@ function CreateModelContent() {
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
+                onClick={handleSaveModelOnly}
+                aria-keyshortcuts="Meta+S Control+S"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded bg-surface-lowest text-on-surface border border-outline-variant hover:bg-surface-low transition-colors duration-150 text-sm font-semibold whitespace-nowrap"
+              >
+                <Save className="w-4 h-4" aria-hidden="true" />
+                <span>Save Model</span>
+                <kbd className="px-1.5 py-0.5 rounded border border-outline-variant bg-surface-low font-mono text-[11px] text-outline">
+                  {modKeyLabel}S
+                </kbd>
+              </button>
+              <button
+                type="button"
                 onClick={handleSaveAndConfigure}
                 className="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[40px] rounded bg-surface-lowest text-on-surface border border-outline-variant hover:bg-surface-low transition-colors duration-150 text-sm font-semibold whitespace-nowrap"
               >
                 <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
-                <span>Save &amp; Configure</span>
+                <span>Configure Schema</span>
               </button>
               <button
                 type="button"

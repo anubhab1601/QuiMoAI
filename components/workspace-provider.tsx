@@ -51,6 +51,13 @@ const STORAGE_MODELS_KEY = 'quimo.models.v1';
 const STORAGE_RUNS_KEY = 'quimo.runs.v1';
 const STORAGE_THEME_KEY = 'quimo.theme.v1';
 
+export interface ImportModelsResult {
+  added: number;
+  updated: number;
+  removed: number;
+  total: number;
+}
+
 interface WorkspaceContextValue {
   user: User | null;
   authReady: boolean;
@@ -69,6 +76,10 @@ interface WorkspaceContextValue {
   updateModel: (id: string, updater: (prev: MiniModel) => MiniModel) => void;
   deleteModel: (id: string) => void;
   duplicateModel: (id: string) => MiniModel | null;
+  importModels: (
+    incomingModels: MiniModel[],
+    mode: 'replace' | 'merge'
+  ) => Promise<ImportModelsResult>;
   recordRun: (run: ModelRun) => void;
   resetWorkspace: () => void;
 }
@@ -266,17 +277,31 @@ function clampModelFields(model: MiniModel, ownerId: string) {
   const safeFields = (model.inputSchema?.fields || [])
     .slice(0, 12)
     .map((f, idx) => sanitizeModelField(f, idx));
+  const safeOutputType: MiniModel['outputType'] =
+    model.outputType === 'structured' ||
+    model.outputType === 'image' ||
+    model.outputType === 'text'
+      ? model.outputType
+      : 'text';
   return {
     id: safeId,
     ownerId,
-    name: model.name.slice(0, 120) || 'Untitled Model',
-    description: model.description.slice(0, 500) || 'Custom AI mini-model.',
-    category: model.category.slice(0, 60) || 'Productivity',
-    capability: model.capability.slice(0, 80) || 'custom_capability',
-    ctaLabel: (model.ctaLabel || 'Run Model').slice(0, 50),
-    outputType: model.outputType,
+    name: String(model.name || '').trim().slice(0, 120) || 'Untitled Model',
+    description:
+      String(model.description || '').trim().slice(0, 500) ||
+      'Custom AI mini-model.',
+    category:
+      String(model.category || '').trim().slice(0, 60) || 'Productivity',
+    capability:
+      String(model.capability || '').trim().slice(0, 80) ||
+      'custom_capability',
+    ctaLabel:
+      String(model.ctaLabel || '').trim().slice(0, 50) || 'Run Model',
+    outputType: safeOutputType,
     tags: sanitizeTags(model.tags),
-    systemPrompt: (model.systemPrompt || 'Follow user inputs accurately.').slice(0, 4000),
+    systemPrompt:
+      String(model.systemPrompt || '').trim().slice(0, 4000) ||
+      'Follow user inputs accurately.',
     inputSchema: { fields: safeFields },
     isPreset: Boolean(model.isPreset),
   };
@@ -887,6 +912,205 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [user, persistLocalModels, persistLocalRuns]
   );
 
+  const importModels = useCallback(
+    async (
+      incomingModels: MiniModel[],
+      mode: 'replace' | 'merge'
+    ): Promise<ImportModelsResult> => {
+      const deduped = new Map<string, MiniModel>();
+      for (const raw of incomingModels) {
+        const safeId = sanitizeId(raw.id || raw.name || 'model');
+        const safeFields = (raw.inputSchema?.fields || [])
+          .slice(0, 12)
+          .map((f, idx) => sanitizeModelField(f, idx));
+        if (safeFields.length === 0) continue;
+
+        const safeOutputType: MiniModel['outputType'] =
+          raw.outputType === 'structured' ||
+          raw.outputType === 'image' ||
+          raw.outputType === 'text'
+            ? raw.outputType
+            : 'text';
+
+        deduped.set(safeId, {
+          ...raw,
+          id: safeId,
+          name: String(raw.name || '').trim().slice(0, 120) || 'Untitled Model',
+          description:
+            String(raw.description || '').trim().slice(0, 500) ||
+            'Custom AI mini-model.',
+          category:
+            String(raw.category || '').trim().slice(0, 60) || 'Productivity',
+          capability:
+            String(raw.capability || '').trim().slice(0, 80) ||
+            'custom_capability',
+          ctaLabel:
+            String(raw.ctaLabel || '').trim().slice(0, 50) || 'Run Model',
+          outputType: safeOutputType,
+          tags: sanitizeTags(raw.tags),
+          systemPrompt:
+            String(raw.systemPrompt || '').trim().slice(0, 4000) ||
+            'Follow user inputs accurately.',
+          inputSchema: { fields: safeFields },
+          createdAt: raw.createdAt || new Date().toISOString(),
+          lastUsedAt: raw.lastUsedAt ?? null,
+          runCount:
+            typeof raw.runCount === 'number' && raw.runCount >= 0
+              ? Math.floor(raw.runCount)
+              : 0,
+          isPreset: Boolean(raw.isPreset),
+        });
+      }
+
+      const normalizedList = Array.from(deduped.values());
+      const incomingIds = new Set(deduped.keys());
+
+      if (user) {
+        const uid = sanitizeId(user.uid);
+        const modelsPath = `users/${uid}/models`;
+        const runsPath = `users/${uid}/runs`;
+
+        let existingModelsSnap;
+        try {
+          existingModelsSnap = await getDocs(
+            query(collection(db, 'users', uid, 'models'), where('ownerId', '==', uid))
+          );
+        } catch (err) {
+          handleFirestoreError(err, OperationType.LIST, modelsPath);
+        }
+
+        const existingIds = new Set(existingModelsSnap.docs.map((d) => d.id));
+
+        type BatchOp = (batch: ReturnType<typeof writeBatch>) => void;
+        const ops: BatchOp[] = [];
+        let added = 0;
+        let updated = 0;
+        let removed = 0;
+
+        for (const item of normalizedList) {
+          const safe = clampModelFields(item, uid);
+          const docRef = doc(db, 'users', uid, 'models', safe.id);
+          if (existingIds.has(safe.id)) {
+            updated += 1;
+            ops.push((batch) =>
+              batch.update(docRef, {
+                name: safe.name,
+                description: safe.description,
+                category: safe.category,
+                capability: safe.capability,
+                ctaLabel: safe.ctaLabel,
+                outputType: safe.outputType,
+                tags: safe.tags,
+                systemPrompt: safe.systemPrompt,
+                inputSchema: safe.inputSchema,
+                updatedAt: serverTimestamp(),
+              })
+            );
+          } else {
+            added += 1;
+            ops.push((batch) =>
+              batch.set(docRef, {
+                ...safe,
+                runCount: 0,
+                lastUsedAt: null,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              })
+            );
+          }
+        }
+
+        if (mode === 'replace') {
+          for (const existingDoc of existingModelsSnap.docs) {
+            if (!incomingIds.has(existingDoc.id)) {
+              removed += 1;
+              const delRef = doc(db, 'users', uid, 'models', existingDoc.id);
+              ops.push((batch) => batch.delete(delRef));
+            }
+          }
+
+          let existingRunsSnap;
+          try {
+            existingRunsSnap = await getDocs(
+              query(collection(db, 'users', uid, 'runs'), where('ownerId', '==', uid))
+            );
+          } catch (err) {
+            handleFirestoreError(err, OperationType.LIST, runsPath);
+          }
+
+          for (const runDoc of existingRunsSnap.docs) {
+            const modelId = String(runDoc.data().modelId || '');
+            if (!incomingIds.has(modelId)) {
+              const delRunRef = doc(db, 'users', uid, 'runs', runDoc.id);
+              ops.push((batch) => batch.delete(delRunRef));
+            }
+          }
+        }
+
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+          const batch = writeBatch(db);
+          const chunk = ops.slice(i, i + CHUNK_SIZE);
+          for (const apply of chunk) {
+            apply(batch);
+          }
+          try {
+            await batch.commit();
+          } catch (err) {
+            handleFirestoreError(err, OperationType.WRITE, modelsPath);
+          }
+        }
+
+        return {
+          added,
+          updated,
+          removed,
+          total:
+            mode === 'replace'
+              ? normalizedList.length
+              : existingIds.size + added,
+        };
+      }
+
+      // Guest / localStorage mode
+      const currentIds = new Set(models.map((m) => m.id));
+      let added = 0;
+      let updated = 0;
+      let removed = 0;
+
+      for (const item of normalizedList) {
+        if (currentIds.has(item.id)) updated += 1;
+        else added += 1;
+      }
+
+      let nextModels: MiniModel[];
+      if (mode === 'replace') {
+        removed = models.filter((m) => !incomingIds.has(m.id)).length;
+        nextModels = normalizedList;
+        const nextRuns = runs.filter((r) => incomingIds.has(r.modelId));
+        setRuns(nextRuns);
+        persistLocalRuns(nextRuns);
+      } else {
+        const mergedExisting = models.map((existing) =>
+          deduped.has(existing.id) ? deduped.get(existing.id)! : existing
+        );
+        const brandNew = normalizedList.filter((m) => !currentIds.has(m.id));
+        nextModels = [...brandNew, ...mergedExisting];
+      }
+
+      setModels(nextModels);
+      persistLocalModels(nextModels);
+
+      return {
+        added,
+        updated,
+        removed,
+        total: nextModels.length,
+      };
+    },
+    [user, models, runs, persistLocalModels, persistLocalRuns]
+  );
+
   const resetWorkspace = useCallback(() => {
     if (user) {
       const uid = sanitizeId(user.uid);
@@ -938,6 +1162,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         updateModel,
         deleteModel,
         duplicateModel,
+        importModels,
         recordRun,
         resetWorkspace,
       }}

@@ -44,6 +44,7 @@ interface GenerateOptions {
   jsonMode?: boolean;
   temperature?: number;
   maxTokens?: number;
+  traceContext?: string;
 }
 
 interface OpenRouterResponse {
@@ -66,8 +67,15 @@ async function callOpenRouter(
   useJsonFormat: boolean,
   disableReasoning: boolean,
   temperature: number,
-  maxTokens: number
-): Promise<{ ok: boolean; status: number; text: string; errorMessage: string }> {
+  maxTokens: number,
+  traceContext: string
+): Promise<{
+  ok: boolean;
+  status: number;
+  text: string;
+  rawBody: string;
+  errorMessage: string;
+}> {
   const referer = process.env.APP_URL || 'http://localhost:3000';
 
   const body: Record<string, unknown> = {
@@ -102,11 +110,36 @@ async function callOpenRouter(
     body: JSON.stringify(body),
   });
 
+  const contentType = res.headers.get('content-type') || 'unknown';
   const rawBody = await res.text();
+
+  console.log(
+    `[${traceContext}] OpenRouter raw HTTP response`,
+    JSON.stringify({
+      model,
+      status: res.status,
+      contentType,
+      useJsonFormat,
+      disableReasoning,
+      rawBodyLength: rawBody.length,
+      rawBodyPreview: rawBody.slice(0, 4000),
+    })
+  );
+
   let parsed: OpenRouterResponse | null = null;
   try {
     parsed = JSON.parse(rawBody) as OpenRouterResponse;
-  } catch {
+  } catch (parseErr) {
+    console.error(
+      `[${traceContext}] OpenRouter returned non-JSON body (possible HTML or gateway error):`,
+      {
+        model,
+        status: res.status,
+        contentType,
+        parseError: parseErr instanceof Error ? parseErr.message : String(parseErr),
+        rawBody: rawBody.slice(0, 4000),
+      }
+    );
     parsed = null;
   }
 
@@ -119,16 +152,33 @@ async function callOpenRouter(
       ok: false,
       status: res.status,
       text: '',
+      rawBody,
       errorMessage: errMsg,
     };
   }
 
-  const content = parsed?.choices?.[0]?.message?.content?.trim() || '';
-  if (!content) {
+  if (!parsed) {
     return {
       ok: false,
       status: 502,
       text: '',
+      rawBody,
+      errorMessage: `OpenRouter returned non-JSON response (${contentType}) despite HTTP ${res.status}.`,
+    };
+  }
+
+  const rawContent = parsed?.choices?.[0]?.message?.content;
+  const content = typeof rawContent === 'string' ? rawContent.trim() : '';
+  if (!content) {
+    console.warn(`[${traceContext}] OpenRouter response had missing or empty message.content`, {
+      model,
+      rawBody: rawBody.slice(0, 4000),
+    });
+    return {
+      ok: false,
+      status: 502,
+      text: '',
+      rawBody,
       errorMessage: 'OpenRouter returned an empty response.',
     };
   }
@@ -137,13 +187,15 @@ async function callOpenRouter(
     ok: true,
     status: 200,
     text: content,
+    rawBody,
     errorMessage: '',
   };
 }
 
 export async function generateWithGemma(
   options: GenerateOptions
-): Promise<{ text: string; modelUsed: string }> {
+): Promise<{ text: string; modelUsed: string; rawOpenRouterBody: string }> {
+  const traceContext = options.traceContext || 'openrouter';
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) {
     throw new Error(
@@ -172,7 +224,8 @@ export async function generateWithGemma(
       Boolean(options.jsonMode),
       true,
       temperature,
-      maxTokens
+      maxTokens,
+      traceContext
     );
 
     // Retry without strict response_format or reasoning flag if an upstream free model rejects either parameter
@@ -184,7 +237,8 @@ export async function generateWithGemma(
         false,
         false,
         temperature,
-        maxTokens
+        maxTokens,
+        traceContext
       );
     }
 
@@ -197,16 +251,23 @@ export async function generateWithGemma(
         false,
         true,
         temperature,
-        maxTokens
+        maxTokens,
+        traceContext
       );
     }
 
-    if (result.ok) {
-      return { text: result.text, modelUsed: model };
+    if (result.ok && typeof result.text === 'string' && result.text.trim().length > 0) {
+      return {
+        text: result.text.trim(),
+        modelUsed: model,
+        rawOpenRouterBody: result.rawBody,
+      };
     }
 
-    lastError = result.errorMessage;
-    lastStatus = result.status;
+    lastError = result.ok
+      ? 'OpenRouter returned an empty response.'
+      : result.errorMessage;
+    lastStatus = result.ok ? 502 : result.status;
 
     // Unauthorized/invalid key should fail immediately instead of retrying
     if (result.status === 401 || result.status === 403) {
@@ -216,6 +277,9 @@ export async function generateWithGemma(
 
   if (lastStatus === 429) {
     throw new Error(`OPENROUTER_RATE_LIMIT: ${lastError}`);
+  }
+  if (lastStatus === 502) {
+    throw new Error(`OPENROUTER_EMPTY_RESPONSE: ${lastError}`);
   }
 
   throw new Error(lastError);

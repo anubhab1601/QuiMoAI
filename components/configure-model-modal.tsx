@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { X, Plus, Trash2 } from 'lucide-react';
+import { useRegisterShortcuts, useShortcuts } from './shortcut-provider';
 import type { FieldType, MiniModel, ModelField, OutputType } from '@/lib/types';
 
 interface ConfigureModelModalProps {
@@ -23,6 +24,20 @@ export function ConfigureModelModal({
   const [ctaLabel, setCtaLabel] = useState(model.ctaLabel);
   const [systemPrompt, setSystemPrompt] = useState(model.systemPrompt);
   const [fields, setFields] = useState<ModelField[]>(model.inputSchema.fields);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const { modKeyLabel, showShortcutToast } = useShortcuts();
+
+  useRegisterShortcuts({
+    priority: 20,
+    blocksBackground: true,
+    saveLabel: 'Save Model Configuration',
+    onSave: () => {
+      if (formRef.current) {
+        formRef.current.requestSubmit();
+      }
+    },
+    onEscape: onClose,
+  });
 
   const handleFieldChange = (
     idx: number,
@@ -94,9 +109,10 @@ export function ConfigureModelModal({
       return base;
     });
 
+    const savedName = name.trim() || model.name;
     onSave({
       ...model,
-      name: name.trim() || model.name,
+      name: savedName,
       description: description.trim() || model.description,
       category: category.trim() || model.category,
       tags: parsedTags,
@@ -105,6 +121,7 @@ export function ConfigureModelModal({
       systemPrompt: systemPrompt.trim() || model.systemPrompt,
       inputSchema: { fields: cleanedFields },
     });
+    showShortcutToast(`Saved "${savedName}" configuration.`);
     onClose();
   };
 
@@ -134,6 +151,7 @@ export function ConfigureModelModal({
         </header>
 
         <form
+          ref={formRef}
           onSubmit={handleSubmit}
           className="p-6 overflow-y-auto flex-1 flex flex-col gap-5"
         >
@@ -355,9 +373,13 @@ export function ConfigureModelModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-sm font-semibold"
+              aria-keyshortcuts="Meta+S Control+S"
+              className="inline-flex items-center gap-2 px-5 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-sm font-semibold whitespace-nowrap"
             >
-              Save Changes
+              <span>Save Changes</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono text-[11px] font-medium">
+                {modKeyLabel}S
+              </kbd>
             </button>
           </footer>
         </form>

@@ -27,10 +27,38 @@ function normalizeError(err: unknown): { status: number; message: string } {
       message: 'Free-tier model rate limit reached. Please wait a few seconds and try again.',
     };
   }
+  if (
+    msg.includes('OPENROUTER_EMPTY_RESPONSE') ||
+    msg.includes('empty response') ||
+    msg.includes('empty output')
+  ) {
+    return {
+      status: 502,
+      message: 'OpenRouter returned an empty model response. Please retry execution.',
+    };
+  }
+  if (msg.includes('malformed JSON')) {
+    return {
+      status: 502,
+      message: 'Model returned malformed JSON output. Please retry execution.',
+    };
+  }
   return {
     status: 500,
     message: msg || 'Failed to execute mini-model.',
   };
+}
+
+function assertNonEmptyModelContent(
+  content: string | null | undefined,
+  outputType: string
+): string {
+  if (typeof content !== 'string' || content.trim().length === 0) {
+    throw new Error(
+      `OPENROUTER_EMPTY_RESPONSE: Model returned null or empty content for ${outputType} output.`
+    );
+  }
+  return content.trim();
 }
 
 function normalizeStructuredData(
@@ -185,7 +213,7 @@ export async function POST(req: NextRequest) {
     const runId = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
     if (model.outputType === 'structured') {
-      const { text } = await generateWithGemma({
+      const { text, modelUsed, rawOpenRouterBody } = await generateWithGemma({
         systemInstruction: `${model.systemPrompt}
 
 Return clean, aligned tabular data as a single JSON object matching this exact schema:
@@ -202,10 +230,51 @@ Every row inside "rows" MUST be an array of strings with the exact same length a
         prompt: `Mini-Model: ${model.name}\nCapability: ${model.capability}\n\nUser Inputs:\n${formattedInputs}\n\nGenerate the structured tabular output JSON now.`,
         jsonMode: true,
         temperature: 0.3,
+        traceContext: '/api/execute:structured',
       });
 
-      const parsed = extractJsonObject<Partial<StructuredOutputData>>(text);
+      console.log('[/api/execute] Raw OpenRouter response before parsing (structured):', {
+        modelId: model.id,
+        modelUsed,
+        rawOpenRouterBody: rawOpenRouterBody.slice(0, 4000),
+        rawTextPreview: typeof text === 'string' ? text.slice(0, 2000) : text,
+      });
+
+      if (text === null || text === undefined || typeof text !== 'string' || text.trim() === '') {
+        return NextResponse.json(
+          {
+            error: `OpenRouter model (${modelUsed}) returned empty or null content for structured output. Please retry execution.`,
+          },
+          { status: 502 }
+        );
+      }
+
+      const rawContent = assertNonEmptyModelContent(text, 'structured');
+      const parsed = extractJsonObject<Partial<StructuredOutputData>>(rawContent);
+
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Object.keys(parsed).length === 0 ||
+        ((!Array.isArray(parsed.columns) || parsed.columns.length === 0) &&
+          (!Array.isArray(parsed.rows) || parsed.rows.length === 0))
+      ) {
+        return NextResponse.json(
+          {
+            error: `OpenRouter model (${modelUsed}) returned an empty structured response. Please retry execution.`,
+          },
+          { status: 502 }
+        );
+      }
+
       const structuredData = normalizeStructuredData(parsed, model.name);
+
+      if (!structuredData.columns.length || !structuredData.rows.length) {
+        return NextResponse.json(
+          { error: 'Model returned empty tabular data. Please retry execution.' },
+          { status: 502 }
+        );
+      }
 
       return NextResponse.json({
         runId,
@@ -217,7 +286,7 @@ Every row inside "rows" MUST be an array of strings with the exact same length a
     }
 
     if (model.outputType === 'image') {
-      const { text } = await generateWithGemma({
+      const { text, modelUsed, rawOpenRouterBody } = await generateWithGemma({
         systemInstruction: `${model.systemPrompt}
 
 Output a JSON poster composition using valid 6-digit hex colors with high contrast (at least 4.5:1 between palette.background and palette.text). Provide 4 to 6 geometric shapes positioned cleanly inside a 0-100 coordinate grid so text remains crisp and unobstructed.
@@ -252,10 +321,50 @@ Return ONLY a single JSON object matching this exact schema:
         prompt: `Mini-Model: ${model.name}\n\nPoster Request Inputs:\n${formattedInputs}\n\nDesign the cohesive, high-contrast Swiss-modernist poster JSON specification now.`,
         jsonMode: true,
         temperature: 0.4,
+        traceContext: '/api/execute:image',
       });
 
-      const parsed = extractJsonObject<Partial<PosterOutputData>>(text);
+      console.log('[/api/execute] Raw OpenRouter response before parsing (image):', {
+        modelId: model.id,
+        modelUsed,
+        rawOpenRouterBody: rawOpenRouterBody.slice(0, 4000),
+        rawTextPreview: typeof text === 'string' ? text.slice(0, 2000) : text,
+      });
+
+      if (text === null || text === undefined || typeof text !== 'string' || text.trim() === '') {
+        return NextResponse.json(
+          {
+            error: `OpenRouter model (${modelUsed}) returned empty or null content for poster output. Please retry execution.`,
+          },
+          { status: 502 }
+        );
+      }
+
+      const rawContent = assertNonEmptyModelContent(text, 'image');
+      const parsed = extractJsonObject<Partial<PosterOutputData>>(rawContent);
+
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Object.keys(parsed).length === 0 ||
+        (!parsed.title && (!Array.isArray(parsed.shapes) || parsed.shapes.length === 0))
+      ) {
+        return NextResponse.json(
+          {
+            error: `OpenRouter model (${modelUsed}) returned an empty poster specification. Please retry execution.`,
+          },
+          { status: 502 }
+        );
+      }
+
       const posterData = normalizePosterData(parsed, model.name);
+
+      if (!posterData.title || !posterData.shapes.length) {
+        return NextResponse.json(
+          { error: 'Model returned an incomplete poster specification. Please retry execution.' },
+          { status: 502 }
+        );
+      }
 
       return NextResponse.json({
         runId,
@@ -267,14 +376,32 @@ Return ONLY a single JSON object matching this exact schema:
     }
 
     // Default: 'text' output rendered with Markdown
-    const { text } = await generateWithGemma({
+    const { text, modelUsed, rawOpenRouterBody } = await generateWithGemma({
       systemInstruction: `${model.systemPrompt}\n\nFormat your output in clean, scannable Markdown with clear headings (###, ####), bullet points, or numbered steps. Avoid filler preamble.`,
       prompt: `Mini-Model: ${model.name}\n\nUser Inputs:\n${formattedInputs}\n\nProduce the complete formatted output.`,
       jsonMode: false,
       temperature: 0.6,
+      traceContext: '/api/execute:text',
     });
 
-    const cleanedText = text
+    console.log('[/api/execute] Raw OpenRouter response before parsing (text):', {
+      modelId: model.id,
+      modelUsed,
+      rawOpenRouterBody: rawOpenRouterBody.slice(0, 4000),
+      rawTextPreview: typeof text === 'string' ? text.slice(0, 2000) : text,
+    });
+
+    if (text === null || text === undefined || typeof text !== 'string' || text.trim() === '') {
+      return NextResponse.json(
+        {
+          error: `OpenRouter model (${modelUsed}) returned empty or null content. Please retry execution.`,
+        },
+        { status: 502 }
+      );
+    }
+
+    const rawContent = assertNonEmptyModelContent(text, 'text');
+    const cleanedText = rawContent
       .replace(/^```(?:markdown|md)?\s*/i, '')
       .replace(/```\s*$/, '')
       .trim();
@@ -294,6 +421,7 @@ Return ONLY a single JSON object matching this exact schema:
       textData: cleanedText,
     });
   } catch (err) {
+    console.error('[/api/execute] Execution failed:', err);
     const { status, message } = normalizeError(err);
     return NextResponse.json({ error: message }, { status });
   }

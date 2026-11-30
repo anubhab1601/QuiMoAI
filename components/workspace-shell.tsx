@@ -14,10 +14,12 @@ import {
   LogIn,
   LogOut,
   Loader2,
+  Search,
 } from 'lucide-react';
 import { STITCH_ASSETS } from '@/lib/seed-models';
 import { SafeImage } from './safe-image';
 import { useWorkspace } from './workspace-provider';
+import { useShortcuts } from './shortcut-provider';
 
 interface WorkspaceShellProps {
   title: string;
@@ -65,6 +67,7 @@ export function WorkspaceShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, authReady, authBusy, authError, signInWithGoogle, signOutUser } =
     useWorkspace();
+  const { openPalette, modKeyLabel } = useShortcuts();
 
   const resolvedNav =
     activeNav ||
@@ -115,28 +118,49 @@ export function WorkspaceShell({
           </button>
         </div>
 
-        <nav aria-label="Workspace" className="flex flex-col gap-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = resolvedNav === item.key;
-            return (
-              <Link
-                key={item.key}
-                href={item.href}
-                onClick={() => setMobileMenuOpen(false)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`flex items-center gap-2.5 px-4 py-2.5 rounded text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 ${
-                  isActive
-                    ? 'bg-surface-container text-primary'
-                    : 'text-on-surface-variant hover:bg-surface-low hover:text-on-surface'
-                }`}
-              >
-                <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
+        <div className="flex flex-col gap-4">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              openPalette();
+            }}
+            aria-label="Open command palette"
+            aria-keyshortcuts="Meta+K Control+K"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded border border-outline-variant bg-surface-low hover:bg-surface-container text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors whitespace-nowrap"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Command Menu</span>
+            </span>
+            <kbd className="px-1.5 py-0.5 rounded border border-outline-variant bg-surface-lowest font-mono text-[11px] text-outline">
+              {modKeyLabel}K
+            </kbd>
+          </button>
+
+          <nav aria-label="Workspace" className="flex flex-col gap-1">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = resolvedNav === item.key;
+              return (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`flex items-center gap-2.5 px-4 py-2.5 rounded text-sm font-semibold transition-colors duration-150 whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'bg-surface-container text-primary'
+                      : 'text-on-surface-variant hover:bg-surface-low hover:text-on-surface'
+                  }`}
+                >
+                  <Icon className="w-5 h-5 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
       </div>
 
       <div className="p-4 border-t border-outline-variant flex flex-col gap-3">

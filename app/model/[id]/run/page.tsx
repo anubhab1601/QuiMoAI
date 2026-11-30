@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/workspace-shell';
 import { useWorkspace } from '@/components/workspace-provider';
+import { useRegisterShortcuts, useShortcuts } from '@/components/shortcut-provider';
 import { OutputRenderer } from '@/components/output-renderer';
 import { ConfigureModelModal } from '@/components/configure-model-modal';
 import type { MiniModel, ModelField, ModelRun } from '@/lib/types';
@@ -45,10 +46,13 @@ export default function ModelRuntimePage() {
   const {
     getModelById,
     getRunsForModel,
+    saveModel,
     updateModel,
     recordRun,
     hydrated,
   } = useWorkspace();
+  const { modKeyLabel, showShortcutToast } = useShortcuts();
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   const model = getModelById(modelId);
   const modelRuns = useMemo(
@@ -109,7 +113,8 @@ export default function ModelRuntimePage() {
         body: JSON.stringify({ model, inputs }),
       });
 
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         runId?: string;
         executedAt?: string;
         durationMs?: number;
@@ -118,17 +123,36 @@ export default function ModelRuntimePage() {
         textData?: string;
         posterData?: ModelRun['posterData'];
         error?: string;
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error('Server returned an invalid response. Please try again.');
+      }
 
       if (!res.ok || !data.runId) {
         throw new Error(data.error || 'Model execution failed.');
+      }
+
+      const resolvedOutputType = data.outputType || model.outputType;
+      const hasValidPayload =
+        (resolvedOutputType === 'structured' &&
+          Boolean(data.structuredData?.columns?.length) &&
+          Boolean(data.structuredData?.rows?.length)) ||
+        (resolvedOutputType === 'text' &&
+          typeof data.textData === 'string' &&
+          data.textData.trim().length > 0) ||
+        (resolvedOutputType === 'image' && Boolean(data.posterData?.title));
+
+      if (!hasValidPayload) {
+        throw new Error('Model returned an empty output payload. Please retry.');
       }
 
       const newRun: ModelRun = {
         id: data.runId,
         modelId: model.id,
         inputs: { ...inputs },
-        outputType: data.outputType || model.outputType,
+        outputType: resolvedOutputType,
         structuredData: data.structuredData,
         textData: data.textData,
         posterData: data.posterData,
@@ -146,6 +170,25 @@ export default function ModelRuntimePage() {
       setLoading(false);
     }
   };
+
+  useRegisterShortcuts({
+    enabled: Boolean(model) && !showConfigure,
+    saveLabel: model ? `Save "${model.name}"` : 'Save Model',
+    triggerLabel: model?.ctaLabel || 'Run Model',
+    onSave: () => {
+      if (!model) return;
+      saveModel(model);
+      showShortcutToast(`Saved "${model.name}" to your library.`);
+    },
+    onTrigger: () => {
+      if (!model || loading) return;
+      if (formRef.current) {
+        formRef.current.requestSubmit();
+      } else {
+        void handleExecute();
+      }
+    },
+  });
 
   if (hydrated && !model) {
     return (
@@ -235,7 +278,11 @@ export default function ModelRuntimePage() {
               </p>
             </div>
 
-            <form onSubmit={handleExecute} className="flex flex-col gap-4">
+            <form
+              ref={formRef}
+              onSubmit={handleExecute}
+              className="flex flex-col gap-4"
+            >
               {model.inputSchema.fields.map((field) => {
                 const value = inputs[field.name];
 
@@ -404,6 +451,7 @@ export default function ModelRuntimePage() {
               <button
                 type="submit"
                 disabled={loading}
+                aria-keyshortcuts="Meta+Enter Control+Enter"
                 className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[42px] rounded bg-primary text-on-primary hover:bg-primary-container disabled:opacity-70 transition-colors duration-150 text-sm font-semibold whitespace-nowrap"
               >
                 {loading ? (
@@ -418,6 +466,9 @@ export default function ModelRuntimePage() {
                   <>
                     <Play className="w-4 h-4" aria-hidden="true" />
                     <span>{model.ctaLabel || 'Run Model'}</span>
+                    <kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono text-[11px] font-medium">
+                      {modKeyLabel}↵
+                    </kbd>
                   </>
                 )}
               </button>

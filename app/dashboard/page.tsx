@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { WorkspaceShell } from '@/components/workspace-shell';
 import { useWorkspace } from '@/components/workspace-provider';
+import { useRegisterShortcuts, useShortcuts } from '@/components/shortcut-provider';
 import { SUGGESTED_TEMPLATES } from '@/lib/seed-models';
 import { ConfigureModelModal } from '@/components/configure-model-modal';
 import {
@@ -63,6 +64,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const { user, models, runs, updateModel, deleteModel, duplicateModel } =
     useWorkspace();
+  const { modKeyLabel } = useShortcuts();
   const [quickPrompt, setQuickPrompt] = useState('');
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [editingModel, setEditingModel] = useState<MiniModel | null>(null);
@@ -139,8 +141,8 @@ export default function DashboardPage() {
     }));
   };
 
-  const handleQuickGenerate = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleQuickGenerate = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     const trimmed = quickPrompt.trim();
     if (!trimmed) {
       router.push('/create');
@@ -148,6 +150,12 @@ export default function DashboardPage() {
     }
     router.push(`/create?prompt=${encodeURIComponent(trimmed)}&autorun=1`);
   };
+
+  useRegisterShortcuts({
+    enabled: !editingModel,
+    triggerLabel: 'Generate Model',
+    onTrigger: () => handleQuickGenerate(),
+  });
 
   return (
     <WorkspaceShell title="Dashboard" activeNav="dashboard">
@@ -183,9 +191,13 @@ export default function DashboardPage() {
             </div>
             <button
               type="submit"
+              aria-keyshortcuts="Meta+Enter Control+Enter"
               className="inline-flex items-center justify-center gap-2 px-5 py-2 min-h-[40px] rounded bg-primary text-on-primary hover:bg-primary-container transition-colors duration-150 text-sm font-semibold whitespace-nowrap shrink-0"
             >
               <span>Generate Model</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-white/15 font-mono text-[11px] font-medium">
+                {modKeyLabel}↵
+              </kbd>
             </button>
           </form>
         </section>

@@ -18,11 +18,6 @@ export const HERO_TRY_PROMPTS = [
       'I want a Personal Chef that turns my available ingredients, dietary preference, and meal type into a step-by-step recipe.',
   },
   {
-    label: 'Poster Generator',
-    prompt:
-      'I want a Poster Generator that creates visual event posters from an event title, theme, and color palette.',
-  },
-  {
     label: 'Resume Builder',
     prompt:
       'I want a Resume Builder that structures experience, target role, and key skills into a tailored resume summary.',
