@@ -1,0 +1,212 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile and workspace preferences stored per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "theme", "createdAt", "updatedAt"]
+    },
+    "MiniModel": {
+      "title": "MiniModel",
+      "description": "Validated AI mini-model schema owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "capability": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ctaLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "outputType": {
+          "type": "string",
+          "enum": ["structured", "text", "image"]
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list (0..8) of lowercase searchable tags (1..32 chars each)."
+        },
+        "systemPrompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "inputSchema": {
+          "type": "object",
+          "description": "Contains fields array (1..12 field definitions)."
+        },
+        "runCount": {
+          "type": "integer"
+        },
+        "isPreset": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastUsedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "description",
+        "category",
+        "capability",
+        "ctaLabel",
+        "outputType",
+        "systemPrompt",
+        "inputSchema",
+        "runCount",
+        "isPreset",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ModelRun": {
+      "title": "ModelRun",
+      "description": "Recorded execution run for a user's mini-model.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "modelId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "outputType": {
+          "type": "string",
+          "enum": ["structured", "text", "image"]
+        },
+        "structuredData": {
+          "type": "object"
+        },
+        "textData": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "posterData": {
+          "type": "object"
+        },
+        "durationMs": {
+          "type": "integer"
+        },
+        "executedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "modelId",
+        "inputs",
+        "outputType",
+        "durationMs",
+        "executedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile and workspace theme preferences."
+    },
+    "/users/{userId}/models/{modelId}": {
+      "schema": { "$ref": "#/entities/MiniModel" },
+      "description": "Saved custom and starter mini-model JSON definitions owned by the user."
+    },
+    "/users/{userId}/runs/{runId}": {
+      "schema": { "$ref": "#/entities/ModelRun" },
+      "description": "Execution history records linked to the user's mini-models."
+    }
+  }
+}

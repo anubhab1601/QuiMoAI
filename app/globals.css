@@ -1,0 +1,130 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --color-primary: #004AC6;
+  --color-on-primary: #FFFFFF;
+  --color-primary-container: #2563EB;
+  --color-on-primary-container: #EEEFFF;
+  --color-secondary: #006780;
+  --color-on-secondary: #FFFFFF;
+  --color-secondary-container: #76DCFF;
+  --color-on-secondary-container: #006077;
+  --color-tertiary: #943700;
+  --color-success: #0F766E;
+  --color-on-success: #FFFFFF;
+  --color-warning: #B45309;
+  --color-on-warning: #FFFFFF;
+  --color-error: #BA1A1A;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FFDAD6;
+  --color-on-error-container: #93000A;
+
+  --color-surface: #FAF8FF;
+  --color-surface-dim: #D2D9F4;
+  --color-surface-lowest: #FFFFFF;
+  --color-surface-low: #F2F3FF;
+  --color-surface-container: #EAEDFF;
+  --color-surface-high: #E2E7FF;
+  --color-surface-highest: #DAE2FD;
+  --color-on-surface: #131B2E;
+  --color-on-surface-variant: #434655;
+  --color-outline: #737686;
+  --color-outline-variant: #C3C6D7;
+}
+
+.dark {
+  --color-primary: #B4C5FF;
+  --color-on-primary: #002A78;
+  --color-primary-container: #2563EB;
+  --color-on-primary-container: #EEEFFF;
+  --color-secondary: #6CD3F7;
+  --color-on-secondary: #003543;
+  --color-secondary-container: #269DBE;
+  --color-on-secondary-container: #001F29;
+  --color-tertiary: #FFB596;
+  --color-success: #0F766E;
+  --color-on-success: #FFFFFF;
+  --color-warning: #D97706;
+  --color-on-warning: #FFFFFF;
+  --color-error: #FFB4AB;
+  --color-on-error: #690005;
+  --color-error-container: #93000A;
+  --color-on-error-container: #FFDAD6;
+
+  --color-surface: #0B1326;
+  --color-surface-dim: #0B1326;
+  --color-surface-lowest: #060E20;
+  --color-surface-low: #131B2E;
+  --color-surface-container: #171F33;
+  --color-surface-high: #222A3D;
+  --color-surface-highest: #2D3449;
+  --color-on-surface: #DAE2FD;
+  --color-on-surface-variant: #C3C6D7;
+  --color-outline: #8D90A0;
+  --color-outline-variant: #434655;
+}
+
+@theme inline {
+  --color-primary: var(--color-primary);
+  --color-on-primary: var(--color-on-primary);
+  --color-primary-container: var(--color-primary-container);
+  --color-on-primary-container: var(--color-on-primary-container);
+  --color-secondary: var(--color-secondary);
+  --color-on-secondary: var(--color-on-secondary);
+  --color-secondary-container: var(--color-secondary-container);
+  --color-on-secondary-container: var(--color-on-secondary-container);
+  --color-tertiary: var(--color-tertiary);
+  --color-success: var(--color-success);
+  --color-on-success: var(--color-on-success);
+  --color-warning: var(--color-warning);
+  --color-on-warning: var(--color-on-warning);
+  --color-error: var(--color-error);
+  --color-on-error: var(--color-on-error);
+  --color-error-container: var(--color-error-container);
+  --color-on-error-container: var(--color-on-error-container);
+
+  --color-surface: var(--color-surface);
+  --color-surface-dim: var(--color-surface-dim);
+  --color-surface-lowest: var(--color-surface-lowest);
+  --color-surface-low: var(--color-surface-low);
+  --color-surface-container: var(--color-surface-container);
+  --color-surface-high: var(--color-surface-high);
+  --color-surface-highest: var(--color-surface-highest);
+  --color-on-surface: var(--color-on-surface);
+  --color-on-surface-variant: var(--color-on-surface-variant);
+  --color-outline: var(--color-outline);
+  --color-outline-variant: var(--color-outline-variant);
+
+  --font-display: var(--font-wix-display), sans-serif;
+  --font-headline: var(--font-wix-display), sans-serif;
+  --font-sans: var(--font-instrument-sans), sans-serif;
+  --font-body: var(--font-instrument-sans), sans-serif;
+  --font-mono: var(--font-spline-mono), monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
+    font-family: var(--font-instrument-sans), sans-serif;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

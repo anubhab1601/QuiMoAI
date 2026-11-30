@@ -1,0 +1,6 @@
+{
+  "name": "QuiMo — Your Ideas. Your AI Models.",
+  "description": "Describe the tool you need in plain English. QuiMo generates a structured mini-model with custom inputs, validated execution, and a dedicated runtime.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
