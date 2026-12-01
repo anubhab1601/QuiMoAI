@@ -16,7 +16,10 @@ export function AuthGate({
   title = 'Sign in or Register to Access QuiMo',
   subtitle = 'An authenticated Google account is required to design mini-models, execute AI workflows, or view your library.',
 }: AuthGateProps) {
-  const { authBusy, authError, signInWithGoogle } = useWorkspace();
+  const { authBusy, authError, signInWithGoogle, signInWithGoogleRedirect } =
+    useWorkspace();
+  const isTopLevelWindow =
+    typeof window !== 'undefined' && window.self === window.top;
 
   return (
     <div className="min-h-screen bg-surface text-on-surface flex flex-col justify-between px-4 py-8">
@@ -55,7 +58,22 @@ export function AuthGate({
             className="rounded border border-error/40 bg-error-container/30 px-3.5 py-2.5 text-xs text-error flex items-start gap-2"
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>{authError}</span>
+            <div className="flex flex-col gap-2">
+              <span>{authError}</span>
+              {isTopLevelWindow &&
+                !authError.includes('not authorized in Firebase') && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => void signInWithGoogleRedirect()}
+                      disabled={authBusy}
+                      className="inline-flex items-center px-2.5 py-1 rounded border border-error/40 bg-surface-lowest hover:bg-surface-low text-[11px] font-semibold text-on-surface transition-colors"
+                    >
+                      Try Redirect Sign-In Instead
+                    </button>
+                  </div>
+                )}
+            </div>
           </div>
         )}
 

@@ -9,8 +9,10 @@ import React, {
   useState,
 } from 'react';
 import {
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -72,6 +74,8 @@ interface WorkspaceContextValue {
   theme: 'light' | 'dark';
   hydrated: boolean;
   signInWithGoogle: () => Promise<User | null>;
+  signInWithGoogleRedirect: () => Promise<void>;
+  clearAuthError: () => void;
   signOutUser: () => Promise<void>;
   setTheme: (theme: 'light' | 'dark') => void;
   getModelById: (id: string) => MiniModel | undefined;
@@ -95,6 +99,35 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 function sanitizeId(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   return (cleaned || `item-${Date.now().toString(36)}`).slice(0, 128);
+}
+
+function formatFirebaseAuthError(err: unknown): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const host =
+    typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Sign-in is blocked because "${host}" is not authorized in Firebase Authentication. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`;
+    case 'auth/popup-closed-by-user':
+      return `Google sign-in popup closed before completing. If it vanished immediately, verify "${host}" is added to Firebase Authorized Domains and popups/cookies are allowed.`;
+    case 'auth/popup-blocked':
+      return `Your browser blocked the Google sign-in popup. Allow popups for "${host}" or try redirect sign-in.`;
+    case 'auth/cancelled-popup-request':
+      return 'Another sign-in window is already open. Please close it and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Google Sign-In is disabled for this Firebase project. Enable the Google provider in Firebase Console → Authentication → Sign-in method.';
+    case 'auth/network-request-failed':
+      return 'Network error while contacting Google Sign-In. Check your connection and try again.';
+    case 'auth/invalid-api-key':
+    case 'auth/configuration-not-found':
+      return 'Firebase Authentication configuration is invalid or missing for this project.';
+    default:
+      return err instanceof Error ? err.message : 'Google sign-in failed.';
+  }
 }
 
 function toIsoString(val: unknown): string {
@@ -325,10 +358,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
 
   const seededUidRef = useRef<string | null>(null);
+  const signInInFlightRef = useRef(false);
 
-  // Startup connection validation & theme preference restoration
+  // Startup connection validation, redirect result completion & theme preference restoration
   useEffect(() => {
     void testConnection();
+    void getRedirectResult(auth).catch((err) => {
+      setAuthError(formatFirebaseAuthError(err));
+    });
     let cancelled = false;
     queueMicrotask(() => {
       if (cancelled) return;
@@ -595,18 +632,34 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     };
   }, [ensureUserProfile, seedFirestoreForUser]);
 
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
+    if (signInInFlightRef.current) return null;
+    signInInFlightRef.current = true;
     setAuthBusy(true);
     setAuthError(null);
     try {
       const result = await signInWithPopup(auth, googleProvider);
       return result.user;
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Google sign-in failed.';
-      setAuthError(msg);
+      setAuthError(formatFirebaseAuthError(err));
       return null;
     } finally {
+      signInInFlightRef.current = false;
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const signInWithGoogleRedirect = useCallback(async (): Promise<void> => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      setAuthError(formatFirebaseAuthError(err));
       setAuthBusy(false);
     }
   }, []);
@@ -1164,6 +1217,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         theme,
         hydrated,
         signInWithGoogle,
+        signInWithGoogleRedirect,
+        clearAuthError,
         signOutUser,
         setTheme,
         getModelById,

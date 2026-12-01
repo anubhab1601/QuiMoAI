@@ -8,6 +8,8 @@ import type {
   StructuredOutputData,
 } from '@/lib/types';
 
+export const maxDuration = 60;
+
 function normalizeError(err: unknown): { status: number; message: string } {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes('OPENROUTER_API_KEY')) {

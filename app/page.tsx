@@ -11,6 +11,8 @@ import {
   PlayCircle,
   ArrowRight,
   ArrowUpRight,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import { HERO_TRY_PROMPTS, STITCH_ASSETS } from '@/lib/seed-models';
 import { SafeImage } from '@/components/safe-image';
@@ -20,9 +22,18 @@ import { useRegisterShortcuts, useShortcuts } from '@/components/shortcut-provid
 
 export default function LandingPage() {
   const router = useRouter();
-  const { user, authBusy, signInWithGoogle } = useWorkspace();
+  const {
+    user,
+    authBusy,
+    authError,
+    clearAuthError,
+    signInWithGoogle,
+    signInWithGoogleRedirect,
+  } = useWorkspace();
   const { modKeyLabel } = useShortcuts();
   const [prompt, setPrompt] = useState('');
+  const isTopLevelWindow =
+    typeof window !== 'undefined' && window.self === window.top;
 
   useEffect(() => {
     if (window.location.hash) {
@@ -165,6 +176,46 @@ export default function LandingPage() {
       </header>
 
       <main className="flex-1">
+        {authError && (
+          <div className="max-w-4xl mx-auto px-6 lg:px-8 pt-6">
+            <div
+              role="alert"
+              className="rounded-md border border-error/40 bg-error-container/30 px-4 py-3 text-sm text-error flex items-start justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle
+                  className="w-4 h-4 shrink-0 mt-0.5"
+                  aria-hidden="true"
+                />
+                <div className="flex flex-col gap-2">
+                  <span>{authError}</span>
+                  {isTopLevelWindow &&
+                    !authError.includes('not authorized in Firebase') && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => void signInWithGoogleRedirect()}
+                          disabled={authBusy}
+                          className="inline-flex items-center px-3 py-1 rounded border border-error/40 bg-surface-lowest hover:bg-surface-low text-xs font-semibold text-on-surface transition-colors"
+                        >
+                          Try Redirect Sign-In Instead
+                        </button>
+                      </div>
+                    )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={clearAuthError}
+                aria-label="Dismiss sign-in error"
+                className="p-1 rounded hover:bg-error/10 text-error shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Hero Section */}
         <section className="py-16 px-6 lg:px-8">
           <MotionFade className="max-w-4xl mx-auto text-center flex flex-col items-center gap-6">

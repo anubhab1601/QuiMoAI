@@ -3,6 +3,8 @@ import { extractJsonObject, generateWithGemma } from '@/lib/ai';
 import { requireVerifiedFirebaseUser } from '@/lib/server-auth';
 import type { FieldType, MiniModel, ModelField, OutputType } from '@/lib/types';
 
+export const maxDuration = 60;
+
 function slugify(input: string): string {
   return input
     .toLowerCase()

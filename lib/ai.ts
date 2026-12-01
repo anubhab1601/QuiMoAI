@@ -80,7 +80,11 @@ async function callOpenRouter(
   rawBody: string;
   errorMessage: string;
 }> {
-  const referer = process.env.APP_URL || 'http://localhost:3000';
+  const referer =
+    process.env.APP_URL ||
+    (process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL}`
+      : 'http://localhost:3000');
 
   const body: Record<string, unknown> = {
     model,
