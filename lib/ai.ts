@@ -1,4 +1,8 @@
+import { GoogleGenAI } from '@google/genai';
+
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
+
+const GEMINI_FALLBACK_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
 
 const DEFAULT_GEMMA_MODELS = [
   'google/gemma-4-31b-it:free',
@@ -99,47 +103,39 @@ async function callOpenRouter(
     body.response_format = { type: 'json_object' };
   }
 
-  const res = await fetch(OPENROUTER_API_URL, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': referer,
-      'X-Title': 'QuiMo',
-    },
-    body: JSON.stringify(body),
-  });
+  let res: Response;
+  let rawBody = '';
+  try {
+    res = await fetch(OPENROUTER_API_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': referer,
+        'X-Title': 'QuiMo',
+      },
+      body: JSON.stringify(body),
+    });
+    rawBody = await res.text();
+  } catch (networkErr) {
+    return {
+      ok: false,
+      status: 503,
+      text: '',
+      rawBody: '',
+      errorMessage:
+        networkErr instanceof Error
+          ? networkErr.message
+          : 'Network error reaching OpenRouter.',
+    };
+  }
 
   const contentType = res.headers.get('content-type') || 'unknown';
-  const rawBody = await res.text();
-
-  console.log(
-    `[${traceContext}] OpenRouter raw HTTP response`,
-    JSON.stringify({
-      model,
-      status: res.status,
-      contentType,
-      useJsonFormat,
-      disableReasoning,
-      rawBodyLength: rawBody.length,
-      rawBodyPreview: rawBody.slice(0, 4000),
-    })
-  );
 
   let parsed: OpenRouterResponse | null = null;
   try {
     parsed = JSON.parse(rawBody) as OpenRouterResponse;
-  } catch (parseErr) {
-    console.error(
-      `[${traceContext}] OpenRouter returned non-JSON body (possible HTML or gateway error):`,
-      {
-        model,
-        status: res.status,
-        contentType,
-        parseError: parseErr instanceof Error ? parseErr.message : String(parseErr),
-        rawBody: rawBody.slice(0, 4000),
-      }
-    );
+  } catch {
     parsed = null;
   }
 
@@ -170,10 +166,6 @@ async function callOpenRouter(
   const rawContent = parsed?.choices?.[0]?.message?.content;
   const content = typeof rawContent === 'string' ? rawContent.trim() : '';
   if (!content) {
-    console.warn(`[${traceContext}] OpenRouter response had missing or empty message.content`, {
-      model,
-      rawBody: rawBody.slice(0, 4000),
-    });
     return {
       ok: false,
       status: 502,
@@ -192,12 +184,74 @@ async function callOpenRouter(
   };
 }
 
+async function generateWithGeminiFallback(
+  options: GenerateOptions
+): Promise<{ text: string; modelUsed: string; rawOpenRouterBody: string }> {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!geminiKey) {
+    throw new Error('GEMINI_API_KEY is not configured in the server environment.');
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey: geminiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const traceContext = options.traceContext || 'gemini-fallback';
+  let lastErr = 'Failed to generate content with Gemini.';
+
+  for (const model of GEMINI_FALLBACK_MODELS) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: options.prompt.trim(),
+          config: {
+            systemInstruction: options.systemInstruction.trim(),
+            ...(options.jsonMode ? { responseMimeType: 'application/json' } : {}),
+          },
+        });
+
+        const text = typeof response.text === 'string' ? response.text.trim() : '';
+        if (text.length > 0) {
+          return {
+            text,
+            modelUsed: model,
+            rawOpenRouterBody: JSON.stringify({ provider: 'gemini', model, textLength: text.length }),
+          };
+        }
+
+        lastErr = `Gemini model (${model}) returned an empty response.`;
+      } catch (err) {
+        lastErr = err instanceof Error ? err.message : String(err);
+        if (lastErr.includes('API_KEY_INVALID') || lastErr.includes('PERMISSION_DENIED')) {
+          throw new Error(`GEMINI_AUTH_ERROR: ${lastErr}`);
+        }
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+      }
+    }
+  }
+
+  throw new Error(lastErr);
+}
+
 export async function generateWithGemma(
   options: GenerateOptions
 ): Promise<{ text: string; modelUsed: string; rawOpenRouterBody: string }> {
   const traceContext = options.traceContext || 'openrouter';
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY?.trim());
+
   if (!apiKey) {
+    if (hasGeminiKey) {
+      return generateWithGeminiFallback(options);
+    }
     throw new Error(
       'OPENROUTER_API_KEY is not configured in the server environment.'
     );
@@ -269,12 +323,24 @@ export async function generateWithGemma(
       : result.errorMessage;
     lastStatus = result.ok ? 502 : result.status;
 
-    // Unauthorized/invalid key should fail immediately instead of retrying
+    // Unauthorized/invalid key should stop OpenRouter retries immediately
     if (result.status === 401 || result.status === 403) {
-      throw new Error(`OPENROUTER_AUTH_ERROR: ${lastError}`);
+      break;
     }
   }
 
+  if (hasGeminiKey) {
+    try {
+      return await generateWithGeminiFallback(options);
+    } catch (geminiErr) {
+      console.error(`[${traceContext}] AI execution failed across OpenRouter and Gemini:`, geminiErr);
+      throw geminiErr;
+    }
+  }
+
+  if (lastStatus === 401 || lastStatus === 403) {
+    throw new Error(`OPENROUTER_AUTH_ERROR: ${lastError}`);
+  }
   if (lastStatus === 429) {
     throw new Error(`OPENROUTER_RATE_LIMIT: ${lastError}`);
   }

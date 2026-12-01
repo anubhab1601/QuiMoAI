@@ -115,12 +115,12 @@ export function WorkspaceShell({
             <SafeImage
               src={STITCH_ASSETS.logo}
               alt="QuiMo"
-              width={112}
-              height={32}
+              width={176}
+              height={96}
               priority
-              className="h-8 w-auto object-contain rounded-sm"
+              className="h-12 w-auto object-contain rounded-sm dark:bg-white dark:px-1.5 dark:py-0.5"
               fallbackLabel="QuiMo"
-              fallbackClassName="h-8 px-2.5 rounded-sm text-base"
+              fallbackClassName="h-12 px-3 rounded-sm text-lg"
             />
           </Link>
           <button

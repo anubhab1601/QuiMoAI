@@ -16,13 +16,17 @@ function normalizeError(err: unknown): { status: number; message: string } {
       message: 'OpenRouter API key is not configured on the server.',
     };
   }
-  if (msg.includes('OPENROUTER_AUTH_ERROR')) {
+  if (msg.includes('OPENROUTER_AUTH_ERROR') || msg.includes('GEMINI_AUTH_ERROR')) {
     return {
       status: 403,
-      message: 'OpenRouter API key appears invalid or lacks permission.',
+      message: 'Configured AI provider API key appears invalid or lacks permission.',
     };
   }
-  if (msg.includes('OPENROUTER_RATE_LIMIT') || msg.includes('429')) {
+  if (
+    msg.includes('OPENROUTER_RATE_LIMIT') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('429')
+  ) {
     return {
       status: 429,
       message: 'Free-tier model rate limit reached. Please wait a few seconds and try again.',
@@ -219,7 +223,7 @@ export async function POST(req: NextRequest) {
     const runId = `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
     if (model.outputType === 'structured') {
-      const { text, modelUsed, rawOpenRouterBody } = await generateWithGemma({
+      const { text, modelUsed } = await generateWithGemma({
         systemInstruction: `${model.systemPrompt}
 
 Return clean, aligned tabular data as a single JSON object matching this exact schema:
@@ -237,13 +241,6 @@ Every row inside "rows" MUST be an array of strings with the exact same length a
         jsonMode: true,
         temperature: 0.3,
         traceContext: '/api/execute:structured',
-      });
-
-      console.log('[/api/execute] Raw OpenRouter response before parsing (structured):', {
-        modelId: model.id,
-        modelUsed,
-        rawOpenRouterBody: rawOpenRouterBody.slice(0, 4000),
-        rawTextPreview: typeof text === 'string' ? text.slice(0, 2000) : text,
       });
 
       if (text === null || text === undefined || typeof text !== 'string' || text.trim() === '') {
@@ -292,7 +289,7 @@ Every row inside "rows" MUST be an array of strings with the exact same length a
     }
 
     if (model.outputType === 'image') {
-      const { text, modelUsed, rawOpenRouterBody } = await generateWithGemma({
+      const { text, modelUsed } = await generateWithGemma({
         systemInstruction: `${model.systemPrompt}
 
 Output a JSON poster composition using valid 6-digit hex colors with high contrast (at least 4.5:1 between palette.background and palette.text). Provide 4 to 6 geometric shapes positioned cleanly inside a 0-100 coordinate grid so text remains crisp and unobstructed.
@@ -328,13 +325,6 @@ Return ONLY a single JSON object matching this exact schema:
         jsonMode: true,
         temperature: 0.4,
         traceContext: '/api/execute:image',
-      });
-
-      console.log('[/api/execute] Raw OpenRouter response before parsing (image):', {
-        modelId: model.id,
-        modelUsed,
-        rawOpenRouterBody: rawOpenRouterBody.slice(0, 4000),
-        rawTextPreview: typeof text === 'string' ? text.slice(0, 2000) : text,
       });
 
       if (text === null || text === undefined || typeof text !== 'string' || text.trim() === '') {
@@ -382,19 +372,12 @@ Return ONLY a single JSON object matching this exact schema:
     }
 
     // Default: 'text' output rendered with Markdown
-    const { text, modelUsed, rawOpenRouterBody } = await generateWithGemma({
+    const { text, modelUsed } = await generateWithGemma({
       systemInstruction: `${model.systemPrompt}\n\nFormat your output in clean, scannable Markdown with clear headings (###, ####), bullet points, or numbered steps. Avoid filler preamble.`,
       prompt: `Mini-Model: ${model.name}\n\nUser Inputs:\n${formattedInputs}\n\nProduce the complete formatted output.`,
       jsonMode: false,
       temperature: 0.6,
       traceContext: '/api/execute:text',
-    });
-
-    console.log('[/api/execute] Raw OpenRouter response before parsing (text):', {
-      modelId: model.id,
-      modelUsed,
-      rawOpenRouterBody: rawOpenRouterBody.slice(0, 4000),
-      rawTextPreview: typeof text === 'string' ? text.slice(0, 2000) : text,
     });
 
     if (text === null || text === undefined || typeof text !== 'string' || text.trim() === '') {

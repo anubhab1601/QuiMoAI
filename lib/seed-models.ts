@@ -1,7 +1,7 @@
 import type { MiniModel, ModelRun } from './types';
 
 export const STITCH_ASSETS = {
-  logo: 'https://lh3.googleusercontent.com/aida/ALJJyrCBCMnswZsjkCRhbdZF88F3GeknXFdH4pPfsT4SKnOCRnaW4GanMjLLfVFIBKDXllcoPOHp8Ar4OJDYEzPnKoUPuSUPPvZ8j54plye8ANLd33KC3s6SzqKaI--BMmL3BUuQlSALoUwWACmRyUGxN8nJECaIz7p7dkMnLqcjgXORPocqVoS-SMMxj7vv__zHXqExU4jUxvA8V8F6Gah5pBOCqVPNlNI6x1y40eDLeCGPkRYlJrxrhijbBlb4',
+  logo: '/assets/aistudio/quimo_logo_0ec86f18.jpeg',
   posterExample: 'https://lh3.googleusercontent.com/aida/ALJJyrBdRt7cR5Wx3WfBrHz9m3baHBudxAP-gUG7COLhMxFz8j1_LzLCJwkO4jdxoUZnms32yJv1PopkkUcTqaL28MmXadGUUjWADGzISvvH9YHzW4Q_WGEUjrgLtaFZBboZzGiO6FPW2ErsU2gCT5rVl7q4uaHH6kGzovkc9CeMSNBdKNzSQZ5czQmtBItfr-3wbubgWYXNJWAD6oGbSjEaMHtxW0z33z-W1qFW_zOFzstdQH4HfFHvOV7kUA',
   avatarMaya: 'https://lh3.googleusercontent.com/aida/ALJJyrCPwFFCNs6ZUjkHIY2ilCEdmVtaFI0HW3d-9NMG6NX5PNqnd_Luw2UiPwg_dcPYAdNi49FUxDq3u4BbEIog-WEgzj7br146BDTqxU_KOF4CbbYPH5RTaYf3z7j_BkgwGJNjghcVuTftHBiQX79a3co3MtUo2SeYDtgyIK48uEPl0BZJZhqb5lDKOwJyxBrH32xG1sbyCoQX5Xh9gr1_dPfwkHJmo1JJIfZuSrkMni0fgmUsYhZD',
 };

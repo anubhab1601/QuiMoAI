@@ -235,7 +235,7 @@ function SharedSchemaContent() {
     <div className="min-h-screen bg-surface text-on-surface font-body antialiased flex flex-col">
       {/* Public Header — 3-Zone Contract */}
       <header className="sticky top-0 z-30 bg-surface-lowest/95 backdrop-blur border-b border-outline-variant">
-        <div className="max-w-5xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
+        <div className="max-w-5xl mx-auto px-4 sm:px-8 h-[72px] flex items-center justify-between gap-6">
           <Link
             href="/"
             className="flex items-center gap-2 shrink-0 whitespace-nowrap"
@@ -243,12 +243,12 @@ function SharedSchemaContent() {
             <SafeImage
               src={STITCH_ASSETS.logo}
               alt="QuiMo"
-              width={112}
-              height={32}
+              width={176}
+              height={96}
               priority
-              className="h-8 w-auto object-contain rounded-sm"
+              className="h-12 w-auto object-contain rounded-sm dark:bg-white dark:px-1.5 dark:py-0.5"
               fallbackLabel="QuiMo"
-              fallbackClassName="h-8 px-2.5 rounded-sm text-base"
+              fallbackClassName="h-12 px-3 rounded-sm text-lg"
             />
           </Link>
 

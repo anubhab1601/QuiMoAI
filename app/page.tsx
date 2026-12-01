@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -23,6 +23,33 @@ export default function LandingPage() {
   const { user, authBusy, signInWithGoogle } = useWorkspace();
   const { modKeyLabel } = useShortcuts();
   const [prompt, setPrompt] = useState('');
+
+  useEffect(() => {
+    if (window.location.hash) {
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search
+      );
+    }
+    if ('scrollRestoration' in window.history) {
+      window.history.scrollRestoration = 'manual';
+    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, []);
+
+  const scrollToSection = (sectionId: string) => {
+    if (window.location.hash) {
+      window.history.replaceState(
+        null,
+        '',
+        window.location.pathname + window.location.search
+      );
+    }
+    document
+      .getElementById(sectionId)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const requireAuthAndNavigate = async (targetPath: string) => {
     if (user) {
@@ -60,20 +87,21 @@ export default function LandingPage() {
     <div className="bg-surface text-on-surface font-body antialiased min-h-screen flex flex-col">
       {/* Top Site Navigation — 3-Zone Contract */}
       <header className="sticky top-0 z-30 bg-surface-lowest/95 backdrop-blur border-b border-outline-variant">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-6 lg:px-8 h-[72px] flex items-center justify-between gap-8">
           <Link
             href="/"
+            onClick={() => window.scrollTo({ top: 0, left: 0, behavior: 'smooth' })}
             className="flex items-center gap-2 shrink-0 whitespace-nowrap"
           >
             <SafeImage
               src={STITCH_ASSETS.logo}
               alt="QuiMo"
-              width={112}
-              height={32}
+              width={176}
+              height={96}
               priority
-              className="h-8 w-auto object-contain rounded-sm"
+              className="h-12 w-auto object-contain rounded-sm dark:bg-white dark:px-1.5 dark:py-0.5"
               fallbackLabel="QuiMo"
-              fallbackClassName="h-8 px-2.5 rounded-sm text-base"
+              fallbackClassName="h-12 px-3 rounded-sm text-lg"
             />
           </Link>
 
@@ -81,24 +109,27 @@ export default function LandingPage() {
             aria-label="Primary"
             className="hidden md:flex items-center gap-8 text-sm font-semibold text-on-surface-variant"
           >
-            <a
-              href="#how-it-works"
+            <button
+              type="button"
+              onClick={() => scrollToSection('how-it-works')}
               className="hover:text-on-surface hover:underline underline-offset-4 transition-colors duration-150 whitespace-nowrap shrink-0"
             >
               How QuiMo Works
-            </a>
-            <a
-              href="#examples"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('examples')}
               className="hover:text-on-surface hover:underline underline-offset-4 transition-colors duration-150 whitespace-nowrap shrink-0"
             >
               Examples
-            </a>
-            <a
-              href="#features"
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('features')}
               className="hover:text-on-surface hover:underline underline-offset-4 transition-colors duration-150 whitespace-nowrap shrink-0"
             >
               Architecture
-            </a>
+            </button>
             {!user && (
               <button
                 type="button"
@@ -480,23 +511,31 @@ export default function LandingPage() {
             <SafeImage
               src={STITCH_ASSETS.logo}
               alt="QuiMo"
-              width={84}
-              height={24}
-              className="h-6 w-auto object-contain rounded-sm"
+              width={143}
+              height={78}
+              className="h-10 w-auto object-contain rounded-sm dark:bg-white dark:px-1.5 dark:py-0.5"
               fallbackLabel="QuiMo"
-              fallbackClassName="h-6 px-2 rounded-sm text-xs"
+              fallbackClassName="h-10 px-2.5 rounded-sm text-sm"
             />
             <span className="text-sm text-on-surface-variant">
               AI Application Generation Platform
             </span>
           </div>
           <div className="flex items-center gap-6 text-xs font-semibold text-on-surface-variant">
-            <a href="#how-it-works" className="hover:text-on-surface">
+            <button
+              type="button"
+              onClick={() => scrollToSection('how-it-works')}
+              className="hover:text-on-surface"
+            >
               Workflow
-            </a>
-            <a href="#examples" className="hover:text-on-surface">
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToSection('examples')}
+              className="hover:text-on-surface"
+            >
               Examples
-            </a>
+            </button>
             {user ? (
               <Link href="/dashboard" className="hover:text-on-surface">
                 Workspace

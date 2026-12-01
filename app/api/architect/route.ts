@@ -19,13 +19,17 @@ function normalizeError(err: unknown): { status: number; message: string } {
       message: 'OpenRouter API key is not configured on the server.',
     };
   }
-  if (msg.includes('OPENROUTER_AUTH_ERROR')) {
+  if (msg.includes('OPENROUTER_AUTH_ERROR') || msg.includes('GEMINI_AUTH_ERROR')) {
     return {
       status: 403,
-      message: 'OpenRouter API key appears invalid or lacks permission.',
+      message: 'Configured AI provider API key appears invalid or lacks permission.',
     };
   }
-  if (msg.includes('OPENROUTER_RATE_LIMIT') || msg.includes('429')) {
+  if (
+    msg.includes('OPENROUTER_RATE_LIMIT') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.includes('429')
+  ) {
     return {
       status: 429,
       message: 'Free-tier model rate limit reached. Please wait a few seconds and try again.',
@@ -161,18 +165,12 @@ Return ONLY a JSON object with this exact shape:
   ]
 }`;
 
-    const { text, modelUsed, rawOpenRouterBody } = await generateWithGemma({
+    const { text } = await generateWithGemma({
       systemInstruction,
       prompt: `Design a complete, reusable QuiMo mini-model definition for the following user request:\n\n"${prompt}"`,
       jsonMode: true,
       temperature: 0.25,
       traceContext: '/api/architect',
-    });
-
-    console.log('[/api/architect] Raw OpenRouter response before parsing:', {
-      modelUsed,
-      rawOpenRouterBody: rawOpenRouterBody.slice(0, 4000),
-      rawTextPreview: typeof text === 'string' ? text.slice(0, 2000) : text,
     });
 
     if (typeof text !== 'string' || text.trim().length === 0) {

@@ -34,6 +34,10 @@ export const metadata: Metadata = {
   title: 'QuiMo — Your Ideas. Your AI Models.',
   description:
     'Describe the tool you need in plain English. QuiMo generates a structured mini-model with custom inputs, validated execution, and a dedicated runtime.',
+  icons: {
+    icon: '/assets/aistudio/quimo_logo_0ec86f18.jpeg',
+    apple: '/assets/aistudio/quimo_logo_0ec86f18.jpeg',
+  },
   openGraph: {
     title: 'QuiMo — Your Ideas. Your AI Models.',
     description:
@@ -56,6 +60,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      data-scroll-behavior="smooth"
       className={`${wixDisplay.variable} ${instrumentSans.variable} ${splineMono.variable}`}
       suppressHydrationWarning
     >
